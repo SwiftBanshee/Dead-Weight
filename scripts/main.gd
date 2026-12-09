@@ -37,6 +37,16 @@ var _autotest := false
 var _pickup_t := -100.0
 var _spark_t := 0.0
 var _was_warn := false
+var _cine_id := 0
+var _cine_skip := false
+var _cine_on := false
+const ENDING_LINES := [
+	"Air. Actual air.",
+	"Twelve hundred metres of rust, and the sky was right here the whole time.",
+	"Down there, the Hollow keeps turning. It doesn't need me.",
+	"Maybe it never did.",
+	"Shift's over.",
+]
 var _smoke_warned := false
 var _miss_times: Array[float] = []
 var _said := {}                # one-off lines already spoken this run
@@ -146,6 +156,7 @@ func _build_level() -> void:
 
 func _enter_menu() -> void:
 	state = State.MENU
+	_reset_cine()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	player.controls_enabled = false
@@ -194,6 +205,7 @@ func _reset_run() -> void:
 	fallen_m = 0.0
 	_hints = true
 	_summit_reached = false
+	_reset_cine()
 	_new_run_voice()
 	_clear_saved_run()
 
@@ -252,13 +264,145 @@ func _reach_summit() -> void:
 	best_m = maxf(best_m, Zones.height_m(Zones.SUMMIT_Y))
 	_save_best()
 	_clear_saved_run()
-	Sfx.play("summit", 0.0, 1.0, 0.0)
-	overlay.flash_color = Color(1.0, 0.8, 0.55)
-	overlay.flash = 1.0
-	cam.add_trauma(0.4)
+	_play_ending()
+
+
+## ---------------------------------------------------------------- ending cutscene
+## The worker walks to the edge of the roof, sits, and watches the sun come up over the
+## machine they just climbed. Any key or click skips it.
+
+func _play_ending() -> void:
+	_cine_id += 1
+	var id := _cine_id
+	_cine_skip = false
+	_cine_on = true
+	hud.visible = false
+	voice.clear()
+	overlay.smoke = 0.0
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	Sfx.silence_loops(true)
+	Sfx.play("summit", -4.0, 1.0, 0.0)
+	cam.free_mode = true
+	cam.free_speed = 1.6
+	cam.free_zoom = 1.15
+	cam.free_target = player.global_position + Vector2(0, -40)
+	background.dawn = 0.0
+	# walk away from the hatch to the nearer edge of the roof
+	var edge_x := 1380.0 if player.global_position.x > 840.0 else 300.0
+	var dir := signf(edge_x - player.global_position.x)
+	player.scripted_walk = dir
+	var walk_t := 0.0
+	while absf(player.global_position.x - edge_x) > 12.0 and walk_t < 7.0:
+		if not await _cine_frame(id):
+			_cine_cleanup(id)
+			return
+		walk_t += get_process_delta_time()
+		cam.free_target = player.global_position + Vector2(0, -40)
+	player.scripted_walk = 0.0
+	player.facing = 1.0 if edge_x > 800.0 else -1.0
+	if not await _cine_wait(id, 0.6):
+		_cine_cleanup(id)
+		return
+	player.sitting = true
+	# pull back and up to the sky
+	cam.free_speed = 0.5
+	cam.free_zoom = 0.8
+	cam.free_target = Vector2(840, Zones.SUMMIT_Y - 260.0)
+	for i in ENDING_LINES.size():
+		if not await _cine_caption(id, ENDING_LINES[i]):
+			_cine_cleanup(id)
+			return
+	overlay.caption = ""
+	var t := 0.0
+	while t < 2.5:
+		if not await _cine_frame(id):
+			_cine_cleanup(id)
+			return
+		t += get_process_delta_time()
+		overlay.title_alpha = clampf(t / 1.5, 0.0, 1.0)
+	_cine_cleanup(id)
+
+
+## One frame of the cutscene. Returns false if it was skipped or cancelled.
+func _cine_frame(id: int) -> bool:
+	await get_tree().process_frame
+	if id != _cine_id or state != State.ENDING:
+		return false
+	var dt := get_process_delta_time()
+	overlay.cine = move_toward(overlay.cine, 1.0, dt * 0.8)
+	if player.sitting:
+		background.dawn = move_toward(background.dawn, 1.0, dt / 16.0)
+	Sfx.set_loop("wind", 0.35)
+	Sfx.set_loop("machine", 0.08)
+	return not _cine_skip
+
+
+func _cine_wait(id: int, secs: float) -> bool:
+	var t := 0.0
+	while t < secs:
+		if not await _cine_frame(id):
+			return false
+		t += get_process_delta_time()
+	return true
+
+
+## Type a line out with the worker's mumbled voice, hold it, fade it.
+func _cine_caption(id: int, line: String) -> bool:
+	overlay.caption = ""
+	overlay.caption_alpha = 1.0
+	var shown := 0.0
+	var spoken := 0
+	while int(shown) < line.length():
+		if not await _cine_frame(id):
+			return false
+		shown = minf(line.length(), shown + 26.0 * get_process_delta_time())
+		overlay.caption = line.substr(0, int(shown))
+		while spoken < int(shown):
+			var c := line[spoken].to_lower()
+			spoken += 1
+			var v := "aeiou".find(c)
+			if v >= 0 and spoken % 2 == 0:
+				Sfx.play_syllable(v, 0.95)
+	if not await _cine_wait(id, 1.6 + line.length() * 0.035):
+		return false
+	var t := 0.0
+	while t < 0.6:
+		if not await _cine_frame(id):
+			return false
+		t += get_process_delta_time()
+		overlay.caption_alpha = 1.0 - t / 0.6
+	return true
+
+
+func _cine_cleanup(id: int) -> void:
+	if id != _cine_id:
+		return
+	_cine_on = false
+	if state != State.ENDING:
+		return
+	# skipped or finished: land on the sunrise with the ending card
+	player.sitting = true
+	player.scripted_walk = 0.0
+	background.dawn = 1.0
+	overlay.caption = ""
+	overlay.cine = 0.0
+	overlay.title_alpha = 0.0
+	cam.free_target = Vector2(840, Zones.SUMMIT_Y - 260.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	await get_tree().create_timer(2.5).timeout
 	menus.show_ending(_stats_text())
+
+
+func _reset_cine() -> void:
+	_cine_id += 1
+	_cine_on = false
+	player.sitting = false
+	player.scripted_walk = 0.0
+	background.dawn = 0.0
+	overlay.cine = 0.0
+	overlay.caption = ""
+	overlay.title_alpha = 0.0
+	cam.free_speed = 1.2
+	cam.free_zoom = 0.9
 
 
 func _stats_text() -> String:
@@ -270,6 +414,11 @@ func _stats_text() -> String:
 ## ---------------------------------------------------------------- input
 
 func _input(event: InputEvent) -> void:
+	if state == State.ENDING and _cine_on:
+		if (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed() and not event.is_echo():
+			_cine_skip = true
+			get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("pause"):
 		if state == State.PLAYING:
 			_pause()
@@ -316,8 +465,6 @@ func _process(delta: float) -> void:
 		State.PLAYING:
 			_update_play(delta)
 		State.ENDING:
-			cam.free_mode = true
-			cam.free_target = Vector2(840, Zones.SUMMIT_Y - 200.0)
 			_update_music(Zones.SUMMIT_Y, 1.0)
 
 
@@ -750,8 +897,11 @@ func _flowtest() -> void:
 	_on_continue()
 	print("[flow] continued at %s" % player.global_position)
 	player.teleport(Vector2(400, Zones.SUMMIT_Y - 15.0))
-	await get_tree().create_timer(4.0).timeout
-	print("[flow] ending state=%d best=%.0f" % [state, best_m])
+	await get_tree().create_timer(6.0).timeout
+	print("[flow] ending cutscene running=%s sitting=%s cine=%.2f dawn=%.2f" % [_cine_on, player.sitting, overlay.cine, background.dawn])
+	_cine_skip = true
+	await get_tree().create_timer(0.5).timeout
+	print("[flow] ending state=%d best=%.0f card=%s" % [state, best_m, menus.is_open()])
 	_on_restart()
 	print("[flow] restarted pos=%s state=%d" % [player.global_position, state])
 	get_tree().quit()
@@ -789,4 +939,11 @@ func _screenshots() -> void:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png("user://shot_%d.png" % i)
 		print("[shots] saved %d" % i)
+	# the ending cutscene, mid-sunrise
+	player.teleport(Vector2(1100, -20012))
+	await get_tree().create_timer(0.5).timeout
+	_reach_summit()
+	await get_tree().create_timer(16.0).timeout
+	get_viewport().get_texture().get_image().save_png("user://shot_cine.png")
+	print("[shots] cine sitting=%s dawn=%.2f" % [player.sitting, background.dawn])
 	get_tree().quit()

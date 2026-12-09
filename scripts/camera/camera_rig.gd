@@ -8,6 +8,8 @@ var aim_screen := Vector2.ZERO
 var trauma := 0.0
 var free_mode := false          # menu fly-through
 var free_target := Vector2.ZERO
+var free_zoom := 0.9
+var free_speed := 1.2
 var _noise := FastNoiseLite.new()
 var _t := 0.0
 var _smoothed := Vector2.ZERO
@@ -76,8 +78,8 @@ func _process(delta: float) -> void:
 	var want_zoom := 1.0
 	if free_mode or target == null:
 		goal = free_target
-		want_zoom = 0.9
-		_smoothed = _smoothed.lerp(goal, 1.0 - exp(-1.2 * delta))
+		want_zoom = free_zoom
+		_smoothed = _smoothed.lerp(goal, 1.0 - exp(-free_speed * delta))
 	else:
 		var p := target.global_position
 		var v := target.linear_velocity

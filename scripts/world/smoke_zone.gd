@@ -13,10 +13,10 @@ var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
-func setup(r: Rect2) -> SmokeZone:
+func setup(r: Rect2, seed_v := 909) -> SmokeZone:
 	rect = r
 	add_to_group("smoke_zone")
-	_rng.seed = 909
+	_rng.seed = seed_v
 	_t = _rng.randf_range(6.0, 10.0)
 	return self
 

@@ -8,7 +8,12 @@ var cam_zoom := 1.0
 var time := 0.0
 var flash := 0.0
 var flash_color := Color(1, 1, 1)
-var smoke := 0.0                 # 0..1 Governor brake smoke
+var smoke := 0.0                 # 0..1 brake smoke
+var cine := 0.0                  # letterbox bars for the ending
+var caption := ""
+var caption_alpha := 0.0
+var title_alpha := 0.0
+var _font: Font
 var smoke_center := Vector2.ZERO # screen position of the worker (the headlamp keeps a small pocket clear)
 var _fg: Array = []
 
@@ -21,6 +26,10 @@ func _ready() -> void:
 		_fg.append({"x": rng.randf_range(-200, 1800), "y": y, "w": rng.randf_range(40, 110),
 			"kind": rng.randi_range(0, 1)})
 		y -= rng.randf_range(700, 1300)
+
+
+func _enter_tree() -> void:
+	_font = UITheme.font()
 
 
 func _process(delta: float) -> void:
@@ -36,12 +45,15 @@ func _draw() -> void:
 	# foreground silhouettes (parallax 1.35)
 	var f := 1.35
 	var center := vp * 0.5
+	var inside := clampf((cam_pos.y + 19950.0) / 250.0, 0.0, 1.0)   # no machine silhouettes out under the sky
 	for e in _fg:
+		if inside <= 0.0:
+			break
 		var sp := center + (Vector2(e.x, e.y) - cam_pos) * f * cam_zoom
 		if sp.x < -300 or sp.x > vp.x + 300:
 			continue
 		var w: float = float(e.w) * cam_zoom
-		var c := Color(0.01, 0.01, 0.015, 0.7)
+		var c := Color(0.01, 0.01, 0.015, 0.7 * inside)
 		match int(e.kind):
 			0:  # pillar
 				draw_rect(Rect2(sp.x - w * 0.25, -10, w * 0.5, vp.y + 20), Color(c, 0.22))
@@ -78,6 +90,16 @@ func _draw() -> void:
 	_quad(Vector2(vp.x, 0), Vector2(vp.x, vp.y), Vector2(vp.x - m, vp.y - m), Vector2(vp.x - m, m), edge, clear)
 	if smoke > 0.01:
 		_draw_smoke(vp)
+	if cine > 0.001:
+		var bar := vp.y * 0.12 * cine
+		draw_rect(Rect2(0, 0, vp.x, bar), Color.BLACK)
+		draw_rect(Rect2(0, vp.y - bar, vp.x, bar), Color.BLACK)
+	if caption_alpha > 0.01 and caption != "":
+		var cs := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
+		draw_string(_font, Vector2((vp.x - cs.x) * 0.5, vp.y - vp.y * 0.06 * cine + 8.0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.95, 0.91, 0.84, caption_alpha))
+	if title_alpha > 0.01:
+		var ts := _font.get_string_size("DEAD WEIGHT", HORIZONTAL_ALIGNMENT_LEFT, -1, 72)
+		draw_string(_font, Vector2((vp.x - ts.x) * 0.5, vp.y * 0.42), "DEAD WEIGHT", HORIZONTAL_ALIGNMENT_LEFT, -1, 72, Color(0.97, 0.92, 0.84, title_alpha))
 	if flash > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(flash_color.r, flash_color.g, flash_color.b, flash * 0.6))
 

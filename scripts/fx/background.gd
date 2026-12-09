@@ -13,6 +13,7 @@ const LAYERS := [
 var cam_pos := Vector2.ZERO
 var cam_zoom := 1.0
 var time := 0.0
+var dawn := 0.0      # 0 night .. 1 sunrise, driven by the ending cutscene
 var _elements: Array = []   # per layer: Array of Dictionary
 
 
@@ -90,6 +91,58 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(fog.r, fog.g, fog.b, 0.06))
 		if li == 0:
 			_draw_rays(vp, accent)
+	var out_k := clampf((-19950.0 - cam_pos.y) / 250.0, 0.0, 1.0)
+	if out_k > 0.0:
+		_draw_outside(vp, center, out_k)
+
+
+## Above the roof: open sky, a far horizon, other machines in the distance, and the sun.
+func _draw_outside(vp: Vector2, center: Vector2, k: float) -> void:
+	var hy := center.y + (-20060.0 - cam_pos.y) * 0.35 * cam_zoom
+	var d := dawn
+	var top := Color(0.03, 0.04, 0.1).lerp(Color(0.24, 0.36, 0.6), d)
+	var mid := Color(0.08, 0.07, 0.16).lerp(Color(0.62, 0.48, 0.55), d)
+	var hor := Color(0.16, 0.1, 0.16).lerp(Color(1.0, 0.62, 0.36), d)
+	var my := hy * 0.55
+	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(vp.x, 0), Vector2(vp.x, my), Vector2(0, my)]),
+		PackedColorArray([Color(top, k), Color(top, k), Color(mid, k), Color(mid, k)]))
+	draw_polygon(PackedVector2Array([Vector2(0, my), Vector2(vp.x, my), Vector2(vp.x, hy), Vector2(0, hy)]),
+		PackedColorArray([Color(mid, k), Color(mid, k), Color(hor, k), Color(hor, k)]))
+	draw_rect(Rect2(0, hy, vp.x, vp.y - hy + 10), Color(0.05, 0.04, 0.06, k))
+	# stars, fading with the dawn
+	var sa := (1.0 - d) * k
+	if sa > 0.01:
+		for i in 90:
+			var sx := fmod(float(i) * 197.3 + 31.0, vp.x)
+			var sy := fmod(float(i) * 83.7 + float(i * i) * 0.37, maxf(hy - 20.0, 1.0))
+			var tw := 0.5 + 0.5 * sin(time * (1.0 + fmod(float(i), 3.0)) + float(i))
+			draw_circle(Vector2(sx, sy), 0.8 + fmod(float(i), 3.0) * 0.4, Color(1, 1, 1, sa * (0.3 + 0.5 * tw)))
+	# sun, rising behind the hills
+	var sun := Vector2(center.x + vp.x * 0.16, hy + 50.0 - d * vp.y * 0.3)
+	for r in [260.0, 170.0, 110.0]:
+		draw_circle(sun, r, Color(1.0, 0.7, 0.4, 0.06 * d * k))
+	draw_circle(sun, 46.0, Color(1.0, 0.86, 0.62, minf(1.0, d * 1.5) * k))
+	# far hills, then nearer hills with the silhouettes of other machines
+	var far := PackedVector2Array([Vector2(0, vp.y)])
+	var near := PackedVector2Array([Vector2(0, vp.y)])
+	var x := 0.0
+	while x <= vp.x + 20.0:
+		far.append(Vector2(x, hy - 18.0 - 14.0 * sin(x * 0.006 + 1.0) - 9.0 * sin(x * 0.017)))
+		near.append(Vector2(x, hy + 6.0 - 8.0 * sin(x * 0.011 + 2.0) - 5.0 * sin(x * 0.031)))
+		x += 20.0
+	far.append(Vector2(vp.x, vp.y))
+	near.append(Vector2(vp.x, vp.y))
+	draw_colored_polygon(far, Color(Color(0.1, 0.08, 0.16).lerp(Color(0.5, 0.34, 0.4), d), k))
+	var near_c := Color(Color(0.04, 0.03, 0.06).lerp(Color(0.2, 0.13, 0.15), d), k)
+	draw_colored_polygon(near, near_c)
+	for m in [[0.12, 70.0, 16.0], [0.33, 46.0, 10.0], [0.78, 90.0, 20.0], [0.9, 38.0, 9.0]]:
+		var bx: float = vp.x * float(m[0])
+		var bh: float = m[1]
+		var bw: float = m[2]
+		draw_rect(Rect2(bx - bw * 0.5, hy - bh, bw, bh + 10.0), near_c)
+		draw_rect(Rect2(bx - bw, hy - bh * 0.4, bw * 2.0, bh * 0.4 + 10.0), near_c)
+		var blink := 0.5 + 0.5 * sin(time * 2.0 + bx)
+		draw_circle(Vector2(bx, hy - bh - 3.0), 2.0, Color(1.0, 0.3, 0.2, k * blink * (1.0 - d * 0.6)))
 
 
 func _draw_rays(vp: Vector2, accent: Color) -> void:

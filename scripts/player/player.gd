@@ -73,6 +73,8 @@ var ground_body: Object = null
 var ground_normal := Vector2.UP
 var aim_world := Vector2.ZERO
 var controls_enabled := true
+var scripted_walk := 0.0        # cutscene: -1..1 walk input while controls are off
+var sitting := false            # cutscene pose
 var _external_force := Vector2.ZERO
 var _prev_vel := Vector2.ZERO
 var _grapple_held := false
@@ -464,7 +466,7 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 	v += _external_impulse_vel
 	_external_impulse_vel = Vector2.ZERO
 
-	var input_x := 0.0
+	var input_x := scripted_walk
 	if controls_enabled:
 		input_x = Input.get_action_strength("swing_right") - Input.get_action_strength("swing_left")
 
@@ -601,6 +603,32 @@ func _find_corner(collider, hit: Vector2, normal: Vector2, p: Vector2, pivot: Ve
 
 ## ------------------------------------------------------------------ visuals
 
+## Ending pose: sat on the roof, legs out, looking at the sunrise.
+func _draw_sitting() -> void:
+	var f := facing
+	var hip := Vector2(0, 7)
+	var neck := hip + Vector2(-f * 1.5, -10)
+	var head := neck + Vector2(0, -4)
+	var suit := Color(0.22, 0.25, 0.3)
+	var dark := Color(0.12, 0.1, 0.1)
+	for k: float in [0.0, 1.5]:
+		var knee := hip + Vector2(f * 5.0, -3.0 + k)
+		var foot := knee + Vector2(f * 4.5, 3.0)
+		draw_line(hip, knee, suit, 2.6, true)
+		draw_line(knee, foot, suit, 2.4, true)
+		draw_line(foot, foot + Vector2(f * 2.0, 0), dark, 2.4, true)
+	draw_colored_polygon(PackedVector2Array([hip + Vector2(-3.4, 0), hip + Vector2(3.4, 0), neck + Vector2(3.8, 0), neck + Vector2(-3.8, 0)]), Color(0.93, 0.45, 0.12))
+	draw_line(neck + Vector2(0, 1), hip + Vector2(f * 6.0, -4.0), suit, 2.2, true)   # arm resting on knee
+	draw_line(neck + Vector2(0, 1), hip + Vector2(-f * 5.0, 1.0), suit, 2.2, true)   # leaning back on a hand
+	draw_circle(head, 3.6, Color(0.86, 0.68, 0.52))
+	var helmet := PackedVector2Array()
+	for i in 9:
+		var a := -PI + PI * float(i) / 8.0
+		helmet.append(head + Vector2(cos(a), sin(a)) * 4.4)
+	draw_colored_polygon(helmet, Color(0.95, 0.76, 0.15))
+	draw_circle(head + Vector2(f * 3.2, -1.6), 1.3, Color(1.0, 0.97, 0.8))
+
+
 func _process(_delta: float) -> void:
 	var aim := (aim_world - global_position)
 	_lamp.position = aim.limit_length(40.0) if aim.length() > 1.0 else Vector2.ZERO
@@ -653,6 +681,9 @@ func _update_visual_state(delta: float) -> void:
 
 
 func _draw() -> void:
+	if sitting:
+		_draw_sitting()
+		return
 	var up := Vector2(sin(lean), -cos(lean))
 	var right := Vector2(-up.y, up.x)
 	var hip := Vector2(0, 3) - up * 0.0
