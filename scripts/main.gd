@@ -36,6 +36,8 @@ var _summit_reached := false
 var _autotest := false
 var _pickup_t := -100.0
 var _spark_t := 0.0
+var _was_warn := false
+var _smoke_warned := false
 var _miss_times: Array[float] = []
 var _said := {}                # one-off lines already spoken this run
 var _run_start_best := 0.0
@@ -103,6 +105,7 @@ func _build_scene() -> void:
 	menus.restart_confirmed.connect(_on_restart)
 	menus.main_menu_pressed.connect(_on_main_menu)
 	menus.quit_pressed.connect(_on_quit)
+	menus.save_pressed.connect(_on_save_pressed)
 	voice = InnerVoice.new()
 	voice.process_mode = Node.PROCESS_MODE_PAUSABLE
 	voice.hud = hud
@@ -203,7 +206,9 @@ func _pause() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Sfx.silence_loops(true)
 	voice.clear()
-	_save_run()
+	if Settings.autosave:
+		_save_run()
+	overlay.smoke = 0.0
 	menus.show_pause(_stats_text())
 
 
@@ -220,8 +225,13 @@ func _on_restart() -> void:
 	voice.event("start")
 
 
+func _on_save_pressed() -> void:
+	_save_run()
+	menus.show_saved(Zones.height_m(player.global_position.y))
+
+
 func _on_main_menu() -> void:
-	if state == State.PAUSED or state == State.PLAYING:
+	if (state == State.PAUSED or state == State.PLAYING) and Settings.autosave:
 		_save_run()
 	if state == State.ENDING:
 		_reset_run()
@@ -229,7 +239,7 @@ func _on_main_menu() -> void:
 
 
 func _on_quit() -> void:
-	if state == State.PLAYING or state == State.PAUSED:
+	if (state == State.PLAYING or state == State.PAUSED) and Settings.autosave:
 		_save_run()
 	get_tree().quit()
 
@@ -283,7 +293,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == State.PLAYING:
 		_pause()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
-		if state == State.PLAYING or state == State.PAUSED:
+		if (state == State.PLAYING or state == State.PAUSED) and Settings.autosave:
 			_save_run()
 
 
@@ -301,14 +311,14 @@ func _process(delta: float) -> void:
 			_menu_t += delta
 			# slow fly-through of the whole machine behind the title
 			var k := 0.5 - 0.5 * cos(_menu_t * 0.02)
-			cam.free_target = Vector2(800 + sin(_menu_t * 0.1) * 200.0, lerpf(-250.0, -12800.0, k))
+			cam.free_target = Vector2(800 + sin(_menu_t * 0.1) * 200.0, lerpf(-250.0, Zones.SUMMIT_Y + 400.0, k))
 			_update_music(cam.free_target.y, 0.7)
 		State.PLAYING:
 			_update_play(delta)
 		State.ENDING:
 			cam.free_mode = true
-			cam.free_target = Vector2(840, -13400)
-			_update_music(-13200.0, 1.0)
+			cam.free_target = Vector2(840, Zones.SUMMIT_Y - 200.0)
+			_update_music(Zones.SUMMIT_Y, 1.0)
 
 
 func _update_play(delta: float) -> void:
@@ -370,18 +380,19 @@ func _update_play(delta: float) -> void:
 
 	_track_falls(delta)
 	_update_audio(delta)
+	_update_smoke(delta)
 	_update_voice(delta, h, z)
 
 	# summit
-	if not _summit_reached and not _autotest and p.y < Zones.SUMMIT_Y - 4.0 and p.x > 610.0 and p.x < 1070.0 and player.grounded:
+	if not _summit_reached and not _autotest and p.y < Zones.SUMMIT_Y - 4.0 and player.grounded:
 		_reach_summit()
 
 	# safety net: anything that escapes the machine is returned to the floor
-	if p.y > 500.0 or p.x < -100.0 or p.x > 1700.0 or p.y < -13900.0:
+	if p.y > 500.0 or p.x < -100.0 or p.x > 1700.0 or p.y < Level.TOP - 100.0:
 		player.teleport(level.start_pos)
 
 	_save_t += delta
-	if _save_t > 5.0:
+	if _save_t > 5.0 and Settings.autosave:
 		_save_t = 0.0
 		_save_run()
 
@@ -431,7 +442,8 @@ func _update_audio(_delta: float) -> void:
 		if wz.rect.has_point(p):
 			wind = maxf(wind, 0.5 + absf(wz.gust) * 0.6)
 	Sfx.set_loop("wind", wind)
-	Sfx.set_loop("machine", lerpf(0.75, 0.25, h01))
+	# machine hum: a bed under everything, never the loudest thing; fades in over the first seconds of a climb
+	Sfx.set_loop("machine", lerpf(0.28, 0.12, h01) * clampf(run_time / 6.0, 0.0, 1.0))
 	Sfx.set_loop("scrape", clampf(player.brake_slip / 500.0, 0.0, 1.0), 0.8 + clampf(player.brake_slip / 1500.0, 0.0, 0.5))
 	_update_music(p.y, 1.0)
 
@@ -503,6 +515,23 @@ func _on_brake_ripped(pos: Vector2) -> void:
 
 ## ---------------------------------------------------------------- inner monologue
 
+func _update_smoke(delta: float) -> void:
+	var p := player.global_position
+	var dens := 0.0
+	var warn := false
+	for sz in get_tree().get_nodes_in_group("smoke_zone"):
+		dens = maxf(dens, sz.density_at(p))
+		warn = warn or sz.warning_at(p)
+	if warn and not _was_warn:
+		Sfx.play("hiss", -2.0, 0.6)
+		Sfx.play("hiss", -6.0, 0.45)
+	_was_warn = warn
+	if warn:
+		_smoke_warned = true
+	overlay.smoke = move_toward(overlay.smoke, dens, delta * 2.0)
+	overlay.smoke_center = get_viewport().get_canvas_transform() * (p + Vector2(0, -6))
+
+
 func _new_run_voice() -> void:
 	voice.reset()
 	_said.clear()
@@ -529,6 +558,8 @@ func _update_voice(delta: float, h: float, z: int) -> void:
 		_say_once("new_best")
 	if h > Zones.height_m(Zones.SUMMIT_Y) - 40.0:
 		_say_once("summit")
+	if _smoke_warned:
+		_say_once("smoke")
 	# sparks while a stone hook skids
 	_spark_t -= delta
 	if player.brake_slip > 60.0 and _spark_t <= 0.0:
@@ -718,7 +749,7 @@ func _flowtest() -> void:
 	print("[flow] menu, has save=%s" % _has_saved_run())
 	_on_continue()
 	print("[flow] continued at %s" % player.global_position)
-	player.teleport(Vector2(840, -13215))
+	player.teleport(Vector2(400, Zones.SUMMIT_Y - 15.0))
 	await get_tree().create_timer(4.0).timeout
 	print("[flow] ending state=%d best=%.0f" % [state, best_m])
 	_on_restart()
@@ -739,7 +770,7 @@ func _screenshots() -> void:
 	player.controls_enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var spots := [Vector2(330, -20), Vector2(900, -1000), Vector2(900, -2600), Vector2(700, -3300),
-		Vector2(1000, -5100), Vector2(1000, -6150), Vector2(800, -8500), Vector2(1300, -10830), Vector2(840, -13230)]
+		Vector2(1000, -5100), Vector2(1000, -6150), Vector2(800, -8500), Vector2(1300, -10830), Vector2(840, -13230), Vector2(700, -15000), Vector2(900, -18300), Vector2(840, -19430), Vector2(840, -20030)]
 	for i in spots.size():
 		player.teleport(spots[i])
 		cam.snap_to(spots[i] + Vector2(0, -70))
@@ -751,6 +782,8 @@ func _screenshots() -> void:
 			voice._shown = 99.0
 			voice._alpha = 1.0
 		await get_tree().process_frame
+		if i == 9:
+			overlay.smoke = 0.95
 		voice._push(player)
 		await get_tree().process_frame
 		var img := get_viewport().get_texture().get_image()

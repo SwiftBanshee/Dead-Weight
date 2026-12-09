@@ -27,11 +27,15 @@ const POOLS := {
 	"hang": ["Arms are going numb.", "Can't hang here all shift.", "Swing, you coward.",
 		"Pick a hold. Any hold."],
 	"new_best": ["Never been this high before.", "New air up here.", "Nobody's been here in years."],
-	"summit": ["There it is. The heart of the Hollow."],
+	"summit": ["Is that... daylight? Through the hatch?"],
+	"smoke": ["Smoke. Can't see a thing. Hold on and wait.", "Brakes are venting again. Stay put.",
+		"Breathe through the sleeve. Wait it out."],
 	"zone_1": ["Furnace. Keep moving or cook."],
 	"zone_2": ["Engine room. Mind the teeth."],
 	"zone_3": ["The shaft. Nothing up here but bolts and nerve."],
 	"zone_4": ["The Core. I can hear it beating."],
+	"zone_5": ["Nothing in here holds still. Of course it doesn't."],
+	"zone_6": ["The Crown. Nobody comes up here. Nobody should."],
 	"amb_0": ["Somebody built all this. Then everybody left.", "All this scrap used to be the top of something.",
 		"The cranes stopped years ago. The machine didn't.", "Rust everywhere. Even in my teeth."],
 	"amb_1": ["Too hot to think. Good. Thinking slows me down.", "The vents breathe like something asleep.",
@@ -42,11 +46,15 @@ const POOLS := {
 		"Don't look down. ...Okay, I looked.", "Walls are close. Use them if I slip."],
 	"amb_4": ["It's warm. Like it knows I'm here.", "Almost. Almost.",
 		"What do I even fix when I get there?", "Hands are shaking. Keep going anyway."],
+	"amb_5": ["Count the turns. Wait. Then go.", "It's speeding up. Or I'm slowing down.",
+		"One clean grab. That's all I need.", "If I miss here, I'm back in the Core."],
+	"amb_6": ["Cold up here. The machine's warmth stops below.", "The wind wants me off this thing.",
+		"I can see the whole Hollow from here. Don't.", "Every bolt up here is older than the furnace."],
 }
 
 ## events that may cut the idle-thought queue and speak soon after another line
 const IMPORTANT := ["start", "continue", "first_steel", "first_brake", "fall_big", "fall_small",
-	"recover", "summit", "zone_1", "zone_2", "zone_3", "zone_4", "new_best", "brake_rip", "pickup_heavy"]
+	"recover", "summit", "zone_1", "zone_2", "zone_3", "zone_4", "zone_5", "zone_6", "smoke", "new_best", "brake_rip", "pickup_heavy"]
 
 const CHARS_PER_S := 34.0
 
@@ -151,7 +159,7 @@ func tick(delta: float, zone: int, player: Player) -> void:
 	_ambient_t -= delta
 	if _ambient_t <= 0.0:
 		_ambient_t = _rng.randf_range(50.0, 85.0)
-		event("amb_%d" % clampi(zone, 0, 4))
+		event("amb_%d" % clampi(zone, 0, Zones.LIST.size() - 1))
 	# dangling without doing anything
 	var still := player.hook_state == Player.Hook.ATTACHED and player.linear_velocity.length() < 40.0
 	_hang_t = _hang_t + delta if still else 0.0

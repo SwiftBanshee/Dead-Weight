@@ -8,6 +8,8 @@ var cam_zoom := 1.0
 var time := 0.0
 var flash := 0.0
 var flash_color := Color(1, 1, 1)
+var smoke := 0.0                 # 0..1 Governor brake smoke
+var smoke_center := Vector2.ZERO # screen position of the worker (the headlamp keeps a small pocket clear)
 var _fg: Array = []
 
 
@@ -15,7 +17,7 @@ func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 	var y := 400.0
-	while y > -14500.0:
+	while y > -20500.0:
 		_fg.append({"x": rng.randf_range(-200, 1800), "y": y, "w": rng.randf_range(40, 110),
 			"kind": rng.randi_range(0, 1)})
 		y -= rng.randf_range(700, 1300)
@@ -74,8 +76,38 @@ func _draw() -> void:
 	_quad(Vector2(0, vp.y), Vector2(m, vp.y - m), Vector2(vp.x - m, vp.y - m), vp, edge, clear, true)
 	_quad(Vector2.ZERO, Vector2(m, m), Vector2(m, vp.y - m), Vector2(0, vp.y), edge, clear, true)
 	_quad(Vector2(vp.x, 0), Vector2(vp.x, vp.y), Vector2(vp.x - m, vp.y - m), Vector2(vp.x - m, m), edge, clear)
+	if smoke > 0.01:
+		_draw_smoke(vp)
 	if flash > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(flash_color.r, flash_color.g, flash_color.b, flash * 0.6))
+
+
+func _draw_smoke(vp: Vector2) -> void:
+	var col := Color(0.12, 0.13, 0.1)
+	var a := smoke * 0.95
+	var r_in := lerpf(420.0, 75.0, smoke)
+	var r_out := r_in + 190.0
+	var far := vp.length() + 200.0
+	var n := 36
+	for i in n:
+		var t0 := TAU * float(i) / n
+		var t1 := TAU * float(i + 1) / n
+		var wob0 := 1.0 + 0.08 * sin(t0 * 3.0 + time * 0.9)
+		var wob1 := 1.0 + 0.08 * sin(t1 * 3.0 + time * 0.9)
+		var d0 := Vector2(cos(t0), sin(t0))
+		var d1 := Vector2(cos(t1), sin(t1))
+		var c := smoke_center
+		draw_polygon(PackedVector2Array([c + d0 * r_in * wob0, c + d1 * r_in * wob1, c + d1 * r_out * wob1, c + d0 * r_out * wob0]),
+			PackedColorArray([Color(col, 0.0), Color(col, 0.0), Color(col, a), Color(col, a)]))
+		draw_polygon(PackedVector2Array([c + d0 * r_out * wob0, c + d1 * r_out * wob1, c + d1 * far, c + d0 * far]),
+			PackedColorArray([Color(col, a), Color(col, a), Color(col, a), Color(col, a)]))
+	# billows rolling through
+	for k in 10:
+		var bx := fmod(k * 197.0 + time * (18.0 + k * 4.0), vp.x + 400.0) - 200.0
+		var by := fmod(k * 131.0 - time * (10.0 + k * 2.0), vp.y + 400.0)
+		by = by + 400.0 if by < 0.0 else by
+		by -= 200.0
+		draw_circle(Vector2(bx, by), 120.0 + k * 14.0, Color(0.2, 0.21, 0.17, 0.06 * smoke))
 
 
 func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, outer: Color, inner: Color, inner_first_mid := false) -> void:

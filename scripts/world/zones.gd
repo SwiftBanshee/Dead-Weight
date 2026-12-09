@@ -3,7 +3,7 @@ class_name Zones
 ## World y grows downward; heights are reported as -y / PX_PER_M.
 
 const PX_PER_M := 16.0
-const SUMMIT_Y := -13200.0
+const SUMMIT_Y := -20000.0   # the roof: standing on it means you got out
 
 const LIST := [
 	{
@@ -31,10 +31,28 @@ const LIST := [
 		"fog": Color(0.12, 0.16, 0.25), "accent": Color(0.5, 0.7, 1.0), "ember": 0.0, "dust": 0.8,
 	},
 	{
-		"name": "THE CORE", "sub": "the heart of the hollow",
+		"name": "THE CORE", "sub": "the heart is higher than you thought",
 		"bottom": -10800.0, "top": -13800.0,
 		"sky_top": Color(0.05, 0.02, 0.07), "sky_bottom": Color(0.26, 0.09, 0.06),
 		"fog": Color(0.45, 0.16, 0.12), "accent": Color(1.0, 0.65, 0.35), "ember": 0.7, "dust": 0.2,
+	},
+	{
+		"name": "THE GOVERNOR", "sub": "it decides how fast everything turns",
+		"bottom": -13800.0, "top": -16800.0,
+		"sky_top": Color(0.03, 0.05, 0.03), "sky_bottom": Color(0.14, 0.16, 0.07),
+		"fog": Color(0.3, 0.34, 0.16), "accent": Color(0.85, 1.0, 0.45), "ember": 0.25, "dust": 0.7,
+	},
+	{
+		"name": "THE CROWN", "sub": "nothing above it but the dark",
+		"bottom": -16800.0, "top": -20000.0,
+		"sky_top": Color(0.02, 0.02, 0.05), "sky_bottom": Color(0.12, 0.1, 0.18),
+		"fog": Color(0.3, 0.28, 0.42), "accent": Color(0.8, 0.7, 1.0), "ember": 0.0, "dust": 1.0,
+	},
+	{
+		"name": "OUTSIDE", "sub": "first light",
+		"bottom": -20000.0, "top": -24000.0,
+		"sky_top": Color(0.16, 0.22, 0.42), "sky_bottom": Color(0.95, 0.58, 0.36),
+		"fog": Color(0.75, 0.55, 0.45), "accent": Color(1.0, 0.75, 0.5), "ember": 0.0, "dust": 0.1,
 	},
 ]
 

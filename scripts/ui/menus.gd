@@ -8,6 +8,7 @@ signal resume_pressed
 signal restart_confirmed
 signal main_menu_pressed
 signal quit_pressed
+signal save_pressed
 
 var _main: Control
 var _settings: Control
@@ -17,6 +18,7 @@ var _ending: Control
 var _continue_btn: Button
 var _ending_stats: Label
 var _pause_stats: Label
+var _save_note: Label
 var _best_label: Label
 var _settings_return: Control
 var _font: Font
@@ -54,6 +56,8 @@ func show_main(has_save: bool, best: float) -> void:
 func show_pause(stats: String) -> void:
 	hide_all()
 	_pause_stats.text = stats
+	_save_note.text = "climb autosaves" if Settings.autosave else "autosave is off: save before you leave"
+	_save_note.modulate = Color(1, 1, 1, 0.6)
 	_pause.visible = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	(_pause.get_meta("first_btn") as Button).grab_focus()
@@ -218,6 +222,11 @@ func _build_settings() -> void:
 			Settings.voice_volume = x
 			Settings.apply()
 			Sfx.play_syllable(randi() % 5))
+	var auto := CheckButton.new()
+	auto.text = "Autosave climb"
+	auto.button_pressed = Settings.autosave
+	auto.toggled.connect(func(on: bool): Settings.autosave = on)
+	inner.add_child(auto)
 	var mono := CheckButton.new()
 	mono.text = "Inner monologue"
 	mono.button_pressed = Settings.monologue
@@ -264,11 +273,20 @@ func _build_pause() -> void:
 	_spacer(box, 16)
 	var first := _button(box, "RESUME", func(): resume_pressed.emit())
 	_pause.set_meta("first_btn", first)
+	_button(box, "SAVE CLIMB", func(): save_pressed.emit())
 	_button(box, "SETTINGS", func(): _open_settings(_pause))
 	_button(box, "RESTART CLIMB", func():
 		_pause.visible = false
 		_confirm.visible = true)
 	_button(box, "MAIN MENU", func(): main_menu_pressed.emit())
+	_save_note = _label("", 14, Color(0.75, 0.72, 0.68))
+	box.add_child(_save_note)
+
+
+## Feedback after a manual save.
+func show_saved(where_m: float) -> void:
+	_save_note.text = "climb saved at %d m" % int(where_m)
+	_save_note.modulate = Color(0.7, 1.0, 0.8, 1.0)
 
 
 func _build_confirm() -> void:
@@ -298,8 +316,8 @@ func _build_ending() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ending.add_child(shade)
 	_ending.move_child(shade, 0)
-	box.add_child(_label("THE HEART OF THE HOLLOW", 48, Color(1.0, 0.85, 0.6)))
-	box.add_child(_label("The machine falls silent beneath you.", 18, Color(0.85, 0.75, 0.65)))
+	box.add_child(_label("OUT OF THE HOLLOW", 48, Color(1.0, 0.85, 0.6)))
+	box.add_child(_label("Cold air. Real sky. The machine keeps turning below, without you.", 18, Color(0.85, 0.75, 0.65)))
 	_spacer(box, 12)
 	_ending_stats = _label("", 18)
 	box.add_child(_ending_stats)

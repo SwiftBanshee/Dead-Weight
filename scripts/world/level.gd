@@ -1,7 +1,7 @@
 class_name Level
 extends Node2D
 ## Builds THE HOLLOW: one continuous vertical machine, ~825 m tall.
-## Coordinates: x 0..1600, ground at y = 0, summit at y = -13200 (up is negative).
+## Coordinates: x 0..1600, ground at y = 0, the roof (the way out) at y = -20000 (up is negative).
 ##
 ## Design rules used throughout:
 ##  * grappleable = steel with a cyan rim (girders, bolts, gears, chains, pistons, movers)
@@ -11,7 +11,7 @@ extends Node2D
 
 const W := 1600.0
 const WALL := 60.0
-const TOP := -13800.0
+const TOP := -20000.0
 
 var decor_by_zone: Array[Decor] = []
 var grapple_rects: Array[Rect2] = []   # used by the reachability self-check
@@ -32,6 +32,8 @@ func build() -> void:
 	_engine_room()
 	_shaft()
 	_core()
+	_governor()
+	_crown()
 
 
 ## ---------------------------------------------------------------- primitives
@@ -149,8 +151,11 @@ func _shell() -> void:
 	# outer walls, full height
 	_mass(0, TOP, WALL, 0, Block.Mat.STONE)
 	_mass(W - WALL, TOP, W, 0, Block.Mat.STONE)
-	# cap above the summit
-	_mass(WALL, TOP, W - WALL, TOP + 200, Block.Mat.STONE)
+	# the roof slab, with a hatch chimney in the middle, and low parapets on the roof
+	_mass(WALL, TOP, 740, TOP + 200, Block.Mat.STONE)
+	_mass(940, TOP, W - WALL, TOP + 200, Block.Mat.STONE)
+	_block(Rect2(0, TOP - 60, WALL, 60), Block.Mat.STONE)
+	_block(Rect2(W - WALL, TOP - 60, WALL, 60), Block.Mat.STONE)
 
 
 ## ---------------------------------------------------------------- 1. SCRAPYARD
@@ -359,17 +364,100 @@ func _core() -> void:
 	piston(Vector2(W - WALL, -12880), Vector2.RIGHT * -1.0, 340, 80, 1.6, 0.5, 0.3)
 	bolt(900, -12880)
 	bolt(1120, -13050)
-	bolt(1185, -13265)                       # last hold: reel up, swing left onto the Heart
-	debris(1000, -13560, 4.0, 7.0)
-
-	# the summit: the Heart of the Hollow
-	_block(Rect2(620, -13200, 440, 30), Block.Mat.BRASS)
-	lamp(Vector2(840, -13300), Color(1.0, 0.7, 0.4), 520.0, 0.05, false)
+	bolt(1185, -13265)
+	# the false summit: a cold furnace housing where the heart used to be. Rest. Then keep going.
+	rust(620, -13200, 1060, 30)
+	d.sign_text(Vector2(640, -13230), "HEART RELOCATED  >>  UP", 18, Color(1.0, 0.65, 0.4, 0.5))
+	steel(840, -13470, 110)
+	bolt(560, -13690)
 	lamp(Vector2(840, -12000), Color(1.0, 0.45, 0.2), 700.0, 0.08, false)
+	lamp(Vector2(840, -13260), Color(1.0, 0.6, 0.35), 200.0, 0.2)
 	for y in [-11000.0, -11700.0, -12400.0]:
 		lamp(Vector2(80, y), Color(1.0, 0.5, 0.3), 220.0, 0.2)
 		lamp(Vector2(1520, y - 200), Color(1.0, 0.5, 0.3), 220.0, 0.2)
 
+
+## ---------------------------------------------------------------- 6. GOVERNOR
+## Gears and chains everywhere, but with girders between them and two ledges to rest on.
+## Every so often the brakes vent smoke and you can only see your own headlamp.
+
+func _governor() -> void:
+	var d := decor_by_zone[5]
+	d.sign_text(Vector2(1110, -13860), "SECTOR 06 / GOVERNOR", 26, Color(0.85, 1.0, 0.45, 0.5))
+	d.sign_text(Vector2(1110, -13834), "BRAKE VENTS. WHEN IT HISSES, HOLD ON.", 18, Color(0.85, 1.0, 0.5, 0.45))
+	d.pipe(Vector2(60, -14600), Vector2(1540, -14650), 22, Color(0.08, 0.1, 0.05))
+	d.pipe(Vector2(800, -13800), Vector2(800, -16800), 34, Color(0.07, 0.08, 0.05))   # the governor spindle
+	d.cable(Vector2(100, -15900), Vector2(1500, -15850), 240)
+
+	gear(900, -13900, 110, 0.8)
+	steel(620, -14080, 120)
+	chain(Vector2(380, -14420), 240, 0.6, 3.6)
+	steel(640, -14450, 120)
+	gear(920, -14650, 110, -0.9)
+	steel(1180, -14820, 130)
+	rust(1260, -15000, W - WALL, 30)         # rest ledge (right)
+	steel(1000, -15100, 120)
+	mover(Vector2(560, -15300), Vector2(900, -15300), 110, 5.0)
+	steel(400, -15500, 120)
+	rust(WALL, -15700, 300, 30)              # rest ledge (left)
+	chain(Vector2(640, -15860), 260, 0.6, 3.4)
+	steel(900, -15800, 120)
+	gear(700, -16080, 100, 1.0)
+	steel(1000, -16250, 120)
+	crumble(1260, -16420, 100)
+	steel(1080, -16580, 120)
+	piston(Vector2(WALL, -16650), Vector2.RIGHT, 260, 70, 2.0, 0.8)
+	steel(800, -16780, 120)
+	debris(1100, -16700, 4.0, 7.0)
+	add_child(SmokeZone.new().setup(Rect2(WALL, -16800, W - WALL * 2, 3000)))
+	for y in [-14200.0, -15000.0, -15800.0, -16500.0]:
+		lamp(Vector2(80, y), Color(0.75, 1.0, 0.4), 200.0, 0.35)
+		lamp(Vector2(1520, y - 300), Color(0.75, 1.0, 0.4), 200.0, 0.35)
+
+
+## ---------------------------------------------------------------- 7. CROWN
+## The top of the machine: wind, falling scrap, small bolts. Then the Heart, the roof hatch,
+## and outside.
+
+func _crown() -> void:
+	var d := decor_by_zone[6]
+	d.sign_text(Vector2(110, -16960), "SECTOR 07 / CROWN", 26, Color(0.8, 0.7, 1.0, 0.5))
+	d.sign_text(Vector2(110, -16934), "ROOF ACCESS ABOVE THE HEART.", 18, Color(0.8, 0.75, 1.0, 0.45))
+	d.pipe(Vector2(60, -17700), Vector2(1540, -17650), 18, Color(0.06, 0.05, 0.09))
+	d.cable(Vector2(100, -18600), Vector2(1500, -18650), 300)
+
+	chain(Vector2(560, -17100), 260, 0.6, 3.4)
+	steel(300, -17080, 110)
+	mover(Vector2(400, -17300), Vector2(750, -17300), 90, 4.5)
+	steel(980, -17420, 120)
+	rust(1200, -17560, W - WALL, 30)         # rest ledge
+	bolt(1000, -17700)
+	gear(700, -17900, 100, -1.0)
+	steel(400, -18100, 120)
+	chain(Vector2(700, -18460), 260, 0.6, 3.2)
+	steel(1000, -18420, 120)
+	piston(Vector2(W - WALL, -18650), Vector2.LEFT, 260, 70, 2.0, 0.8)
+	bolt(1140, -18720)
+	mover(Vector2(1150, -19010), Vector2(800, -19010), 90, 4.0)
+	bolt(1160, -19280)
+	bolt(1120, -19540)                       # reel up, swing left onto the Heart
+	add_child(WindZone.new().setup(Rect2(WALL, -19700, W - WALL * 2, 1500), 1000.0))
+	debris(400, -18900, 4.0, 7.0)
+	debris(560, -19700, 3.5, 6.0)
+	debris(1000, -19750, 3.0, 5.0)
+
+	# the Heart of the Hollow: last ledge before the roof
+	_block(Rect2(620, -19400, 440, 30), Block.Mat.BRASS)
+	lamp(Vector2(840, -19500), Color(1.0, 0.7, 0.4), 420.0, 0.05, false)
+	# roof hatch: up through the chimney in the roof slab, out onto the roof
+	bolt(840, -19660)
+	bolt(840, -19900)
+	steel(840, -20140, 170)                  # the hatch lid, propped open on the roof
+	d.sign_text(Vector2(700, -19690), "ROOF HATCH", 18, Color(0.8, 0.75, 1.0, 0.6))
+	lamp(Vector2(840, -19780), Color(0.75, 0.8, 1.0), 180.0, 0.1)
+	for y in [-17200.0, -17900.0, -18600.0, -19300.0]:
+		lamp(Vector2(80, y), Color(0.75, 0.65, 1.0), 200.0, 0.4)
+		lamp(Vector2(1520, y - 250), Color(0.75, 0.65, 1.0), 200.0, 0.4)
 
 ## ---------------------------------------------------------------- self-check
 

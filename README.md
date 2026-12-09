@@ -22,7 +22,7 @@ Steel with a cyan rim (girders, bolts, gears, chains, piston heads, moving platf
 - **Rope physics**: an inextensible rope with slack, a custom integrator, reeling that conserves angular momentum (reeling in speeds up a swing), wrapping around static corners, and anchors on moving and rotating bodies.
 - **Weight**: a load adds mass. You reel and pump more slowly and walk more slowly, and vents lift you less. Throwing a load kicks you the opposite way. Counterweight lifts compare the basket weight × gear ratio with the platform weight. Crumbling planks fail faster under a heavy load.
 - **Hazards**: rotating gears, horizontal and vertical movers, slamming pistons, swinging chains, heat vents, oil-slick surfaces, crumbling scaffolds, falling debris (with a warning before each drop), crosswind in the shaft, and narrow ledges.
-- **Sections**: Scrapyard → Furnace → Engine Room → Shaft → Core (about 825 m). There are no checkpoints. A broad ledge catches most falls, but not all of them.
+- **Sections**: Scrapyard → Furnace → Engine Room → Shaft → Core → Governor → Crown, then out through the roof hatch (about 1250 m). The Core ends at a false summit. The Governor vents smoke on a cycle (a hiss warns you first). The Crown has wind and falling scrap. You win by standing on the roof. There are no checkpoints. A broad ledge catches most falls, but not all of them.
 - **Saving**: your climb (position, time, falls) is saved every 5 s, when you pause and when you quit. Continue resumes it. Personal best is stored separately.
 
 ## Code map
