@@ -5,7 +5,7 @@ extends Node
 
 enum State { MENU, PLAYING, PAUSED, ENDING }
 
-const SAVE_PATH := "user://climb.cfg"
+var SAVE_PATH := "user://climb.cfg"
 
 var state := State.MENU
 var world: Node2D
@@ -38,9 +38,12 @@ var _pickup_t := -100.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var args := OS.get_cmdline_user_args()
+	for a in ["--selftest", "--shots", "--flowtest", "--routecheck"]:
+		if a in args:
+			SAVE_PATH = "user://climb_test.cfg"   # test runs never touch the real save
 	_build_scene()
 	_load_best()
-	var args := OS.get_cmdline_user_args()
 	if "--selftest" in args:
 		_selftest()
 		return
@@ -49,6 +52,9 @@ func _ready() -> void:
 		return
 	if "--flowtest" in args:
 		_flowtest()
+		return
+	if "--routecheck" in args:
+		_routecheck()
 		return
 	_enter_menu()
 
@@ -566,6 +572,18 @@ func _selftest() -> void:
 		min_y = minf(min_y, player.global_position.y)
 	print("[selftest] vent: lowest y reached %.1f (start -2580)" % min_y)
 	print("[selftest] done")
+	get_tree().quit()
+
+
+func _routecheck() -> void:
+	_autotest = true
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var t0 := Time.get_ticks_msec()
+	var rc := RouteCheck.new(level, world.get_world_2d().direct_space_state)
+	var res := rc.run(level.start_pos + Vector2(0, -2), Zones.SUMMIT_Y - 8.0)
+	print("[route] ok=%s best=%s (%.0f m)  stands=%d anchors=%d  %d ms" % [res.ok, res.best_p, Zones.height_m(res.best_y),
+		rc.stands.size(), rc.anchors.size(), Time.get_ticks_msec() - t0])
 	get_tree().quit()
 
 

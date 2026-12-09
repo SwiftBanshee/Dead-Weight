@@ -38,4 +38,5 @@ Steel with a cyan rim (girders, bolts, gears, chains, piston heads, moving platf
 godot --headless --path . -- --selftest   # physics + reachability checks
 godot --path . -- --flowtest              # menu/pause/continue/ending flow
 godot --path . -- --shots                 # screenshots of each section to user://
+godot --headless --path . -- --routecheck # proves a climbable route exists start -> summit
 ```

@@ -15,6 +15,9 @@ const TOP := -13800.0
 
 var decor_by_zone: Array[Decor] = []
 var grapple_rects: Array[Rect2] = []   # used by the reachability self-check
+var static_holds: Array[Rect2] = []    # route checker data
+var dynamic_holds: Array[Rect2] = []
+var stand_tops: Array[Rect2] = []
 var start_pos := Vector2(330, -10)
 
 
@@ -38,6 +41,9 @@ func _block(r: Rect2, m: Block.Mat) -> Block:
 	add_child(b)
 	if m == Block.Mat.STEEL or m == Block.Mat.BOLT:
 		grapple_rects.append(r)
+		static_holds.append(r)
+	if m != Block.Mat.BOLT:
+		stand_tops.append(r)
 	return b
 
 
@@ -80,12 +86,14 @@ func bolt(cx: float, cy: float) -> void:
 func gear(cx: float, cy: float, r: float, spd: float) -> void:
 	add_child(Gear.new().setup(Vector2(cx, cy), r, spd))
 	grapple_rects.append(Rect2(cx - r, cy - r, r * 2, r * 2))
+	dynamic_holds.append(Rect2(cx - r, cy - r, r * 2, r * 2))
 	_decor_at(cy).pipe(Vector2(cx, cy), Vector2(cx + (1 if cx < 800 else -1) * 900, cy), 16.0, Color(0.1, 0.08, 0.07))
 
 
 func mover(a: Vector2, b: Vector2, w: float, period: float, phase := 0.0) -> void:
 	add_child(Mover.new().setup(a, b, Vector2(w, 18), period, phase))
 	grapple_rects.append(Rect2(a - Vector2(w * 0.5, 9), Vector2(w, 18)).merge(Rect2(b - Vector2(w * 0.5, 9), Vector2(w, 18))))
+	dynamic_holds.append(grapple_rects.back())
 	_decor_at(a.y).pipe(a, b, 4.0, Color(0.12, 0.1, 0.09))
 
 
@@ -93,12 +101,14 @@ func piston(base: Vector2, dir: Vector2, stroke: float, head_w: float, wait: flo
 	add_child(Piston.new().setup(base, dir, stroke, head_w, wait, hold, phase))
 	var tip := base + dir.normalized() * (stroke + 33.0)
 	grapple_rects.append(Rect2(tip - Vector2(head_w, head_w) * 0.5, Vector2(head_w, head_w)))
+	dynamic_holds.append(Rect2(base, Vector2.ZERO).expand(tip).grow(head_w * 0.4))
 
 
 func chain(pivot: Vector2, length: float, amp: float, period: float, phase := 0.0) -> void:
 	add_child(ChainPendulum.new().setup(pivot, length, amp, period, phase))
 	var reach := sin(amp) * length
 	grapple_rects.append(Rect2(pivot.x - reach, pivot.y, reach * 2.0, length))
+	dynamic_holds.append(grapple_rects.back())
 
 
 func vent(x1: float, x2: float, base_y: float, h: float, on: float, off: float, phase := 0.0) -> void:
@@ -109,6 +119,8 @@ func vent(x1: float, x2: float, base_y: float, h: float, on: float, off: float, 
 func crumble(cx: float, top: float, w: float) -> void:
 	add_child(CrumblePlatform.new().setup(cx, top, w))
 	grapple_rects.append(Rect2(cx - w * 0.5, top, w, 14))
+	dynamic_holds.append(grapple_rects.back())
+	stand_tops.append(grapple_rects.back())
 
 
 func debris(x: float, y: float, imin: float, imax: float) -> void:
@@ -183,17 +195,19 @@ func _scrapyard() -> void:
 	steel(1320, -1420, 140)
 	oil(1000, -1560, 1300, 20)               # slick landing: momentum carries you off
 	steel(800, -1700, 150)
-	steel(480, -1900, 150)
-	rust(240, -1990, 290, 14)                # narrow ledges
-	rust(690, -2060, 735, 14)
+	steel(560, -1930, 140)
+	steel(800, -2150, 140)
+	rust(990, -2290, 1040, 14)               # narrow ledge
 	lamp(Vector2(980, -1240), Color(0.6, 0.85, 1.0), 170.0)
 	lamp(Vector2(1150, -1600), Color(0.6, 0.85, 1.0), 150.0, 0.3)
 
-	# rest ledge 2, against the left wall, with a spare crate
-	rust(WALL, -2120, 560, 50)
-	crate(Vector2(200, -2140))
-	steel(760, -2330, 160)
-	lamp(Vector2(300, -2180), Color(1.0, 0.65, 0.3), 180.0, 0.15)
+	# rest ledge 2, against the left wall, with a spare crate.
+	# Swing off the girder above it and drop on; climb out via the girder beside the furnace floor.
+	rust(WALL, -2240, 360, 50)
+	crate(Vector2(200, -2260))
+	steel(520, -2380, 140)
+	steel(430, -2680, 120)                   # hangs past the furnace floor: swing right onto it
+	lamp(Vector2(250, -2300), Color(1.0, 0.65, 0.3), 180.0, 0.15)
 
 
 ## ---------------------------------------------------------------- 2. FURNACE
@@ -228,7 +242,8 @@ func _furnace() -> void:
 	vent(640, 740, -4300, 540, 1.7, 2.5, 0.2)
 	steel(520, -4500, 120)
 	steel(940, -4580, 140)
-	gear(1300, -4760, 100, 0.9)
+	gear(900, -4790, 100, 0.9)
+	steel(980, -5150, 120)                   # beside the engine-room ledge: swing right onto it
 	lamp(Vector2(690, -4400), Color(1.0, 0.45, 0.15), 200.0, 0.2)
 
 	# furnace mouths (visual hot glows on the walls)
