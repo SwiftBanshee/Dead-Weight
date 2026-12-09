@@ -1,0 +1,621 @@
+extends Node
+## DEAD WEIGHT - game controller.
+## Builds the scene graph, runs the menu / play / pause / ending states, tracks height,
+## falls and personal best, drives adaptive audio, and saves the climb.
+
+enum State { MENU, PLAYING, PAUSED, ENDING }
+
+const SAVE_PATH := "user://climb.cfg"
+
+var state := State.MENU
+var world: Node2D
+var level: Level
+var player: Player
+var rope_view: Node2D
+var fx: FX
+var cam: CameraRig
+var background: Background
+var overlay: Overlay
+var hud: HUD
+var menus: Menus
+
+var cursor := Vector2(640, 300)
+var best_m := 0.0
+var run_time := 0.0
+var falls := 0
+var fallen_m := 0.0
+var _zone := -1
+var _last_stable_y := 0.0
+var _stable_t := 0.0
+var _save_t := 0.0
+var _menu_t := 0.0
+var _hints := true
+var _was_fast_fall := false
+var _summit_reached := false
+var _autotest := false
+var _pickup_t := -100.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_scene()
+	_load_best()
+	var args := OS.get_cmdline_user_args()
+	if "--selftest" in args:
+		_selftest()
+		return
+	if "--shots" in args:
+		_screenshots()
+		return
+	if "--flowtest" in args:
+		_flowtest()
+		return
+	_enter_menu()
+
+
+## ---------------------------------------------------------------- scene
+
+func _build_scene() -> void:
+	var bg_layer := CanvasLayer.new()
+	bg_layer.layer = -10
+	add_child(bg_layer)
+	background = Background.new()
+	bg_layer.add_child(background)
+
+	world = Node2D.new()
+	world.name = "World"
+	world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(world)
+
+	fx = FX.new()
+	cam = CameraRig.new()
+	_build_level()
+
+	var ov_layer := CanvasLayer.new()
+	ov_layer.layer = 3
+	add_child(ov_layer)
+	overlay = Overlay.new()
+	ov_layer.add_child(overlay)
+
+	var ui := CanvasLayer.new()
+	ui.layer = 10
+	ui.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(ui)
+	hud = HUD.new()
+	ui.add_child(hud)
+	menus = Menus.new()
+	ui.add_child(menus)
+	menus.continue_pressed.connect(_on_continue)
+	menus.new_climb_pressed.connect(_on_new_climb)
+	menus.resume_pressed.connect(_resume)
+	menus.restart_confirmed.connect(_on_restart)
+	menus.main_menu_pressed.connect(_on_main_menu)
+	menus.quit_pressed.connect(_on_quit)
+
+
+func _build_level() -> void:
+	if level:
+		world.remove_child(level)
+		level.queue_free()
+	level = Level.new()
+	level.name = "Level"
+	world.add_child(level)
+	level.build()
+	world.move_child(level, 0)
+	if player == null:
+		player = Player.new()
+		player.add_to_group("player")
+		world.add_child(player)
+		player.impact.connect(_on_impact)
+		player.hook_fired.connect(func(): Sfx.play("fire", -6.0))
+		player.hook_attached.connect(_on_hook_attached)
+		player.hook_missed.connect(_on_hook_missed)
+		player.hook_released.connect(func(): Sfx.play("tick", -8.0, 0.7))
+		player.picked_up.connect(func(_c): _pickup_t = run_time)
+		player.thrown.connect(func(_c): cam.add_trauma(0.08))
+		rope_view = preload("res://scripts/player/rope_view.gd").new()
+		rope_view.player = player
+		world.add_child(rope_view)
+		world.add_child(fx)
+		world.add_child(cam)
+		cam.target = player
+	player.global_position = level.start_pos
+
+
+## ---------------------------------------------------------------- states
+
+func _enter_menu() -> void:
+	state = State.MENU
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	player.controls_enabled = false
+	cam.free_mode = true
+	cam.snap_to(Vector2(800, -200))
+	_menu_t = 0.0
+	hud.visible = false
+	Sfx.silence_loops(true)
+	menus.show_main(_has_saved_run(), best_m)
+
+
+func _start_playing() -> void:
+	state = State.PLAYING
+	get_tree().paused = false
+	menus.hide_all()
+	hud.visible = true
+	cam.free_mode = false
+	player.controls_enabled = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	cursor = get_viewport().get_visible_rect().size * Vector2(0.5, 0.3)
+	_zone = -1
+	_last_stable_y = player.global_position.y
+
+
+func _on_new_climb() -> void:
+	_reset_run()
+	_start_playing()
+	cam.snap_to(player.global_position + Vector2(0, -70))
+
+
+func _on_continue() -> void:
+	if not _load_run():
+		_reset_run()
+	_start_playing()
+	cam.snap_to(player.global_position + Vector2(0, -70))
+
+
+func _reset_run() -> void:
+	_build_level()
+	player.teleport(level.start_pos)
+	run_time = 0.0
+	falls = 0
+	fallen_m = 0.0
+	_hints = true
+	_summit_reached = false
+	_clear_saved_run()
+
+
+func _pause() -> void:
+	if state != State.PLAYING:
+		return
+	state = State.PAUSED
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Sfx.silence_loops(true)
+	_save_run()
+	menus.show_pause(_stats_text())
+
+
+func _resume() -> void:
+	if state != State.PAUSED:
+		return
+	_start_playing()
+
+
+func _on_restart() -> void:
+	_reset_run()
+	_start_playing()
+	cam.snap_to(player.global_position + Vector2(0, -70))
+
+
+func _on_main_menu() -> void:
+	if state == State.PAUSED or state == State.PLAYING:
+		_save_run()
+	if state == State.ENDING:
+		_reset_run()
+	_enter_menu()
+
+
+func _on_quit() -> void:
+	if state == State.PLAYING or state == State.PAUSED:
+		_save_run()
+	get_tree().quit()
+
+
+func _reach_summit() -> void:
+	_summit_reached = true
+	state = State.ENDING
+	player.controls_enabled = false
+	player.detach(false)
+	best_m = maxf(best_m, Zones.height_m(Zones.SUMMIT_Y))
+	_save_best()
+	_clear_saved_run()
+	Sfx.play("summit", 0.0, 1.0, 0.0)
+	overlay.flash_color = Color(1.0, 0.8, 0.55)
+	overlay.flash = 1.0
+	cam.add_trauma(0.4)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await get_tree().create_timer(2.5).timeout
+	menus.show_ending(_stats_text())
+
+
+func _stats_text() -> String:
+	var t := int(run_time)
+	return "time %d:%02d:%02d     falls %d     metres fallen %d     best %d m" % [
+		t / 3600, (t / 60) % 60, t % 60, falls, int(fallen_m), int(best_m)]
+
+
+## ---------------------------------------------------------------- input
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		if state == State.PLAYING:
+			_pause()
+			get_viewport().set_input_as_handled()
+		elif state == State.PAUSED:
+			if not menus.handle_back():
+				_resume()
+			get_viewport().set_input_as_handled()
+		elif state == State.MENU:
+			menus.handle_back()
+		return
+	if state == State.PLAYING and event is InputEventMouseMotion:
+		var vp := get_viewport().get_visible_rect().size
+		cursor += event.relative * Settings.mouse_sensitivity
+		cursor = cursor.clamp(Vector2(4, 4), vp - Vector2(4, 4))
+	if state == State.PLAYING and event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == State.PLAYING:
+		_pause()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if state == State.PLAYING or state == State.PAUSED:
+			_save_run()
+
+
+## ---------------------------------------------------------------- per frame
+
+func _process(delta: float) -> void:
+	var cam_pos := cam.get_screen_center_position()
+	background.cam_pos = cam_pos
+	background.cam_zoom = cam.zoom.x
+	overlay.cam_pos = cam_pos
+	overlay.cam_zoom = cam.zoom.x
+
+	match state:
+		State.MENU:
+			_menu_t += delta
+			# slow fly-through of the whole machine behind the title
+			var k := 0.5 - 0.5 * cos(_menu_t * 0.02)
+			cam.free_target = Vector2(800 + sin(_menu_t * 0.1) * 200.0, lerpf(-250.0, -12800.0, k))
+			_update_music(cam.free_target.y, 0.7)
+		State.PLAYING:
+			_update_play(delta)
+		State.ENDING:
+			cam.free_mode = true
+			cam.free_target = Vector2(840, -13400)
+			_update_music(-13200.0, 1.0)
+
+
+func _update_play(delta: float) -> void:
+	run_time += delta
+	var p := player.global_position
+	var canvas := get_viewport().get_canvas_transform()
+	if not _autotest:
+		player.aim_world = canvas.affine_inverse() * cursor
+	cam.aim_screen = cursor
+	hud.cursor = cursor
+
+	# crosshair state from the same probe the rope view uses
+	var probe: Dictionary = rope_view._probe
+	if player.hook_state == Player.Hook.ATTACHED or probe.is_empty():
+		hud.cursor_state = 0
+	elif probe.valid:
+		hud.cursor_state = 1
+	elif probe.hit:
+		hud.cursor_state = 2
+	else:
+		hud.cursor_state = 3
+
+	# height & best
+	var h := Zones.height_m(p.y)
+	hud.height_m = h
+	if h > best_m:
+		best_m = h
+	hud.best_m = best_m
+
+	# zone banner
+	var z := Zones.index_at(p.y)
+	if z != _zone:
+		if _zone != -1 and z > _zone:
+			hud.show_zone(Zones.LIST[z].name, Zones.LIST[z].sub)
+		elif _zone == -1 and run_time < 1.0:
+			hud.show_zone(Zones.LIST[z].name, Zones.LIST[z].sub)
+		_zone = z
+
+	# control hints fade out once the climb is underway
+	if _hints and (h > 25.0 or run_time > 90.0):
+		_hints = false
+	hud.hints_alpha = move_toward(hud.hints_alpha, 1.0 if _hints else 0.0, delta * 0.8)
+
+	# crate prompt
+	hud.prompt = ""
+	if player.carried == null:
+		for c in get_tree().get_nodes_in_group("crate"):
+			if not c.carried and c.global_position.distance_to(p) < Player.PICKUP_RANGE:
+				hud.prompt = "[E] lift  (%s kg)" % ("40" if c.load_mass < 2.0 else "80")
+				hud.prompt_pos = canvas * (c.global_position + Vector2(0, -20))
+				break
+	else:
+		if run_time - _pickup_t < 4.0:
+			hud.prompt = "[E] throw toward cursor"
+			hud.prompt_pos = canvas * (p + Vector2(0, -26))
+
+	_track_falls(delta)
+	_update_audio(delta)
+
+	# summit
+	if not _summit_reached and not _autotest and p.y < Zones.SUMMIT_Y - 4.0 and p.x > 610.0 and p.x < 1070.0 and player.grounded:
+		_reach_summit()
+
+	# safety net: anything that escapes the machine is returned to the floor
+	if p.y > 500.0 or p.x < -100.0 or p.x > 1700.0 or p.y < -13900.0:
+		player.teleport(level.start_pos)
+
+	_save_t += delta
+	if _save_t > 5.0:
+		_save_t = 0.0
+		_save_run()
+
+
+func _track_falls(delta: float) -> void:
+	var p := player.global_position
+	var v := player.linear_velocity
+	var stable := player.hook_state == Player.Hook.ATTACHED or (player.grounded and v.length() < 60.0)
+	if stable:
+		_stable_t += delta
+	else:
+		_stable_t = 0.0
+	if _stable_t > 0.25:
+		var drop := p.y - _last_stable_y
+		if drop > 400.0:
+			falls += 1
+			fallen_m += drop / Zones.PX_PER_M
+			hud.show_fall(drop / Zones.PX_PER_M)
+		_last_stable_y = p.y
+	# whistle as a long fall picks up speed
+	var fast := v.y > 900.0 and player.hook_state != Player.Hook.ATTACHED
+	if fast and not _was_fast_fall:
+		Sfx.play("fall_whistle", -10.0, 0.8)
+	_was_fast_fall = fast
+
+
+## ---------------------------------------------------------------- audio mix
+
+func _update_audio(_delta: float) -> void:
+	var p := player.global_position
+	var v := player.linear_velocity
+	var spd := v.length()
+	var h01 := clampf(-p.y / -Zones.SUMMIT_Y, 0.0, 1.0)
+	var attached := player.hook_state == Player.Hook.ATTACHED
+	Sfx.set_loop("whoosh", clampf((spd - 260.0) / 900.0, 0.0, 1.0) * 0.8, 0.7 + clampf(spd / 1500.0, 0.0, 0.8))
+	var creak := 0.0
+	if attached and player.rope_taut:
+		creak = clampf(player.rope_tension / 2500.0, 0.0, 1.0) * clampf(spd / 300.0, 0.25, 1.0)
+	Sfx.set_loop("creak", creak * 0.7, 0.9 + clampf(player.total_mass() / 10.0, 0.0, 0.3) * -1.0 + 0.1)
+	var wind := clampf((h01 - 0.35) / 0.5, 0.0, 1.0) * 0.8
+	for wz in get_tree().get_nodes_in_group("wind_zone"):
+		if wz.rect.has_point(p):
+			wind = maxf(wind, 0.5 + absf(wz.gust) * 0.6)
+	Sfx.set_loop("wind", wind)
+	Sfx.set_loop("machine", lerpf(0.75, 0.25, h01))
+	_update_music(p.y, 1.0)
+
+
+func _update_music(y: float, k: float) -> void:
+	var h01 := clampf(-y / -Zones.SUMMIT_Y, 0.0, 1.0)
+	Sfx.set_loop("music_pad", (0.35 + h01 * 0.4) * k)
+	Sfx.set_loop("music_pulse", clampf((h01 - 0.18) / 0.3, 0.0, 1.0) * 0.7 * k)
+	Sfx.set_loop("music_high", clampf((h01 - 0.5) / 0.35, 0.0, 1.0) * 0.6 * k)
+
+
+## ---------------------------------------------------------------- feedback
+
+func _on_impact(strength: float, pos: Vector2, normal: Vector2) -> void:
+	if state != State.PLAYING:
+		return
+	var k := clampf((strength - 330.0) / 1100.0, 0.0, 1.0)
+	if k > 0.45:
+		Sfx.play_at("impact_heavy", pos, linear_to_db(0.5 + k * 0.5))
+		Sfx.play_at("clank", pos, -8.0 + k * 6.0, 0.7)
+	else:
+		Sfx.play_at("impact_light", pos, linear_to_db(0.35 + k))
+	cam.add_trauma(0.12 + k * 0.6)
+	fx.dust_burst(pos, Color(0.45, 0.4, 0.36), int(6 + k * 26), normal)
+	if k > 0.6:
+		fx.sparks(pos, normal, Color(1.0, 0.6, 0.3), 10)
+
+
+func _on_hook_attached(pos: Vector2) -> void:
+	Sfx.play_at("attach", pos, -1.0)
+	fx.sparks(pos, (player.global_position - pos).normalized(), Color(0.7, 0.95, 1.0), 12)
+	rope_view.flash()
+	cam.add_trauma(0.07)
+
+
+func _on_hook_missed(pos: Vector2) -> void:
+	var probe_hit := player.global_position.distance_to(pos) < Player.MAX_ROPE - 2.0
+	if probe_hit:
+		Sfx.play_at("miss", pos, -6.0)
+		fx.sparks(pos, (player.global_position - pos).normalized(), Color(1.0, 0.5, 0.3), 5)
+
+
+## ---------------------------------------------------------------- persistence
+
+func _load_best() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) == OK:
+		best_m = float(cfg.get_value("best", "height", 0.0))
+
+
+func _save_best() -> void:
+	if _autotest:
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(SAVE_PATH)
+	cfg.set_value("best", "height", best_m)
+	cfg.save(SAVE_PATH)
+
+
+func _save_run() -> void:
+	if _summit_reached or _autotest:
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(SAVE_PATH)
+	cfg.set_value("best", "height", best_m)
+	cfg.set_value("run", "active", true)
+	cfg.set_value("run", "pos", player.global_position)
+	cfg.set_value("run", "vel", player.linear_velocity)
+	cfg.set_value("run", "time", run_time)
+	cfg.set_value("run", "falls", falls)
+	cfg.set_value("run", "fallen", fallen_m)
+	cfg.save(SAVE_PATH)
+
+
+func _has_saved_run() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK:
+		return false
+	return bool(cfg.get_value("run", "active", false))
+
+
+func _load_run() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK or not bool(cfg.get_value("run", "active", false)):
+		return false
+	_build_level()
+	var pos: Vector2 = cfg.get_value("run", "pos", level.start_pos)
+	var vel: Vector2 = cfg.get_value("run", "vel", Vector2.ZERO)
+	player.teleport(pos, vel)
+	run_time = float(cfg.get_value("run", "time", 0.0))
+	falls = int(cfg.get_value("run", "falls", 0))
+	fallen_m = float(cfg.get_value("run", "fallen", 0.0))
+	_hints = Zones.height_m(pos.y) < 25.0
+	_summit_reached = false
+	return true
+
+
+func _clear_saved_run() -> void:
+	if _autotest:
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(SAVE_PATH)
+	cfg.set_value("run", "active", false)
+	cfg.save(SAVE_PATH)
+
+
+## ---------------------------------------------------------------- automated checks
+
+func _selftest() -> void:
+	print("[selftest] building level")
+	var issues := level.reachability_report()
+	print("[selftest] holds without a hold above within range: %d" % issues.size())
+	for r in issues:
+		print("   ", r)
+	state = State.PLAYING
+	_autotest = true
+	player.controls_enabled = true
+	await get_tree().create_timer(0.5).timeout
+	print("[selftest] start y=%.1f grounded=%s" % [player.global_position.y, player.grounded])
+	# Aim at the first girder and hang on.
+	player.aim_world = Vector2(380, -240)
+	Input.action_press("grapple")
+	await get_tree().create_timer(0.4).timeout
+	print("[selftest] hook state=%d rope=%.1f" % [player.hook_state, player.rope_len])
+	Input.action_press("reel_in")
+	await get_tree().create_timer(1.2).timeout
+	Input.action_release("reel_in")
+	print("[selftest] after reel y=%.1f (should be near -230)" % player.global_position.y)
+	# pump a swing
+	for i in 6:
+		Input.action_press("swing_right")
+		await get_tree().create_timer(0.55).timeout
+		Input.action_release("swing_right")
+		Input.action_press("swing_left")
+		await get_tree().create_timer(0.55).timeout
+		Input.action_release("swing_left")
+	print("[selftest] swinging pos=%s vel=%s" % [player.global_position, player.linear_velocity])
+	Input.action_release("grapple")
+	await get_tree().create_timer(2.0).timeout
+	print("[selftest] after release pos=%s grounded=%s" % [player.global_position, player.grounded])
+	# crate pickup / throw
+	player.teleport(Vector2(1100, -20))
+	await get_tree().create_timer(0.5).timeout
+	var got := player.try_pickup()
+	print("[selftest] pickup=%s mass=%.1f" % [got, player.total_mass()])
+	player.aim_world = player.global_position + Vector2(-100, -100)
+	player.throw_carried()
+	await get_tree().create_timer(1.0).timeout
+	print("[selftest] thrown, carried=%s" % [player.carried])
+	# lift puzzle: stand on platform, put crate into basket
+	player.teleport(Vector2(1355, -30))
+	await get_tree().create_timer(0.5).timeout
+	for c in get_tree().get_nodes_in_group("crate"):
+		if c.home.x > 1000 and c.home.y > -100:
+			c.respawn_home()
+			await get_tree().physics_frame
+			c.release(Vector2(1195, -30), Vector2.ZERO, null)
+	await get_tree().create_timer(4.0).timeout
+	print("[selftest] lift: player y=%.1f (rises toward -620 if lift works)" % player.global_position.y)
+	# vent test
+	player.teleport(Vector2(1195, -2580))
+	var min_y := player.global_position.y
+	for i in 400:
+		await get_tree().physics_frame
+		min_y = minf(min_y, player.global_position.y)
+	print("[selftest] vent: lowest y reached %.1f (start -2580)" % min_y)
+	print("[selftest] done")
+	get_tree().quit()
+
+
+func _flowtest() -> void:
+	_enter_menu()
+	await get_tree().create_timer(1.0).timeout
+	_on_new_climb()
+	print("[flow] playing state=%d" % state)
+	await get_tree().create_timer(1.0).timeout
+	_pause()
+	print("[flow] paused=%s state=%d" % [get_tree().paused, state])
+	_resume()
+	print("[flow] resumed paused=%s" % get_tree().paused)
+	player.teleport(Vector2(1000, -3000))
+	await get_tree().create_timer(3.0).timeout
+	print("[flow] falls=%d fallen=%.0f" % [falls, fallen_m])
+	_on_main_menu()
+	print("[flow] menu, has save=%s" % _has_saved_run())
+	_on_continue()
+	print("[flow] continued at %s" % player.global_position)
+	player.teleport(Vector2(840, -13215))
+	await get_tree().create_timer(4.0).timeout
+	print("[flow] ending state=%d best=%.0f" % [state, best_m])
+	_on_restart()
+	print("[flow] restarted pos=%s state=%d" % [player.global_position, state])
+	get_tree().quit()
+
+
+func _screenshots() -> void:
+	_autotest = true
+	_enter_menu()
+	await get_tree().create_timer(2.5).timeout
+	get_viewport().get_texture().get_image().save_png("user://shot_menu.png")
+	print("[shots] menu, window=%s" % DisplayServer.window_get_size())
+	menus.hide_all()
+	cam.free_mode = false
+	hud.visible = true
+	state = State.PLAYING
+	player.controls_enabled = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var spots := [Vector2(330, -20), Vector2(900, -1000), Vector2(900, -2600), Vector2(700, -3300),
+		Vector2(1000, -5100), Vector2(1000, -6150), Vector2(800, -8500), Vector2(1300, -10830), Vector2(840, -13230)]
+	for i in spots.size():
+		player.teleport(spots[i])
+		cam.snap_to(spots[i] + Vector2(0, -70))
+		cursor = Vector2(700, 200)
+		await get_tree().create_timer(1.2).timeout
+		player.teleport(spots[i])
+		await get_tree().process_frame
+		var img := get_viewport().get_texture().get_image()
+		img.save_png("user://shot_%d.png" % i)
+		print("[shots] saved %d" % i)
+	get_tree().quit()

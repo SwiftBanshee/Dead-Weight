@@ -1,0 +1,298 @@
+class_name Menus
+extends Control
+## Main menu, settings, pause, restart confirmation and the ending screen.
+
+signal continue_pressed
+signal new_climb_pressed
+signal resume_pressed
+signal restart_confirmed
+signal main_menu_pressed
+signal quit_pressed
+
+var _main: Control
+var _settings: Control
+var _pause: Control
+var _confirm: Control
+var _ending: Control
+var _continue_btn: Button
+var _ending_stats: Label
+var _pause_stats: Label
+var _best_label: Label
+var _settings_return: Control
+var _font: Font
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	theme = UITheme.theme()
+	_font = UITheme.font()
+	_build_main()
+	_build_settings()
+	_build_pause()
+	_build_confirm()
+	_build_ending()
+	hide_all()
+
+
+## ---------------------------------------------------------------- public
+
+func hide_all() -> void:
+	for c in [_main, _settings, _pause, _confirm, _ending]:
+		c.visible = false
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func show_main(has_save: bool, best: float) -> void:
+	hide_all()
+	_main.visible = true
+	_continue_btn.visible = has_save
+	_best_label.text = "PERSONAL BEST  %d m" % int(best) if best > 0.5 else ""
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	(_continue_btn if has_save else _main.get_meta("first_btn")).grab_focus()
+
+
+func show_pause(stats: String) -> void:
+	hide_all()
+	_pause_stats.text = stats
+	_pause.visible = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	(_pause.get_meta("first_btn") as Button).grab_focus()
+
+
+func show_ending(stats: String) -> void:
+	hide_all()
+	_ending_stats.text = stats
+	_ending.visible = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+func is_open() -> bool:
+	return _main.visible or _settings.visible or _pause.visible or _confirm.visible or _ending.visible
+
+
+func handle_back() -> bool:
+	## Esc inside menus. Returns true if handled.
+	if _settings.visible:
+		_close_settings()
+		return true
+	if _confirm.visible:
+		_confirm.visible = false
+		_pause.visible = true
+		return true
+	if _pause.visible:
+		resume_pressed.emit()
+		return true
+	return false
+
+
+## ---------------------------------------------------------------- builders
+
+func _center_box(parent_name: String) -> VBoxContainer:
+	var root := Control.new()
+	root.name = parent_name
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 10)
+	center.add_child(box)
+	box.set_meta("root", root)
+	return box
+
+
+func _label(text: String, size: int, col := Color(0.85, 0.82, 0.76)) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	return l
+
+
+func _button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(300, 46)
+	b.focus_mode = Control.FOCUS_ALL
+	b.pressed.connect(func():
+		Sfx.play("clank_small", -10.0, 1.4)
+		cb.call())
+	b.mouse_entered.connect(func(): Sfx.play("tick", -16.0, 1.3))
+	parent.add_child(b)
+	return b
+
+
+func _spacer(parent: Control, h: float) -> void:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(0, h)
+	parent.add_child(c)
+
+
+func _build_main() -> void:
+	var box := _center_box("Main")
+	_main = box.get_meta("root")
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.35)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_main.add_child(shade)
+	_main.move_child(shade, 0)
+	box.add_child(_label("DEAD WEIGHT", 86, Color(0.95, 0.9, 0.82)))
+	box.add_child(_label("A CLIMB THROUGH THE HOLLOW", 18, Color(1.0, 0.6, 0.25, 0.85)))
+	_spacer(box, 36)
+	_continue_btn = _button(box, "CONTINUE", func(): continue_pressed.emit())
+	var first := _button(box, "NEW CLIMB", func(): new_climb_pressed.emit())
+	_main.set_meta("first_btn", first)
+	_button(box, "SETTINGS", func(): _open_settings(_main))
+	_button(box, "QUIT", func(): quit_pressed.emit())
+	_spacer(box, 20)
+	_best_label = _label("", 16, Color(1.0, 0.65, 0.3, 0.8))
+	box.add_child(_best_label)
+	box.add_child(_label("no checkpoints. no jumping. only the rope.", 14, Color(0.6, 0.6, 0.6, 0.7)))
+
+
+func _slider_row(parent: Control, title: String, min_v: float, max_v: float, step: float, value: float, fmt: String, cb: Callable) -> HSlider:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	var l := Label.new()
+	l.text = title
+	l.custom_minimum_size = Vector2(210, 0)
+	row.add_child(l)
+	var s := HSlider.new()
+	s.min_value = min_v
+	s.max_value = max_v
+	s.step = step
+	s.value = value
+	s.custom_minimum_size = Vector2(260, 24)
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(s)
+	var v := Label.new()
+	v.custom_minimum_size = Vector2(70, 0)
+	v.text = _fmt(fmt, value)
+	row.add_child(v)
+	s.value_changed.connect(func(x: float):
+		v.text = _fmt(fmt, x)
+		cb.call(x))
+	parent.add_child(row)
+	return s
+
+
+func _fmt(fmt: String, x: float) -> String:
+	if fmt == "pct":
+		return "%d%%" % int(round(x * 100.0))
+	return fmt % x
+
+
+func _build_settings() -> void:
+	var box := _center_box("Settings")
+	_settings = box.get_meta("root")
+	var panel := PanelContainer.new()
+	box.add_child(panel)
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 14)
+	panel.add_child(inner)
+	inner.add_child(_label("SETTINGS", 34))
+	_spacer(inner, 6)
+	_slider_row(inner, "Mouse sensitivity", 0.2, 3.0, 0.05, Settings.mouse_sensitivity, "%.2fx",
+		func(x): Settings.mouse_sensitivity = x)
+	_slider_row(inner, "Master volume", 0.0, 1.0, 0.01, Settings.master_volume, "pct",
+		func(x):
+			Settings.master_volume = x
+			Settings.apply())
+	_slider_row(inner, "Music volume", 0.0, 1.0, 0.01, Settings.music_volume, "pct",
+		func(x):
+			Settings.music_volume = x
+			Settings.apply())
+	_slider_row(inner, "Effects volume", 0.0, 1.0, 0.01, Settings.sfx_volume, "pct",
+		func(x):
+			Settings.sfx_volume = x
+			Settings.apply()
+			Sfx.play("clank_small", -8.0))
+	_slider_row(inner, "Screen shake", 0.0, 1.5, 0.05, Settings.screen_shake, "%.2fx",
+		func(x): Settings.screen_shake = x)
+	var fs := CheckButton.new()
+	fs.text = "Fullscreen"
+	fs.button_pressed = Settings.fullscreen
+	fs.toggled.connect(func(on: bool):
+		Settings.fullscreen = on
+		Settings.apply())
+	inner.add_child(fs)
+	_spacer(inner, 6)
+	var back := _button(inner, "BACK", _close_settings)
+	_settings.set_meta("first_btn", back)
+
+
+func _open_settings(from: Control) -> void:
+	_settings_return = from
+	from.visible = false
+	_settings.visible = true
+	(_settings.get_meta("first_btn") as Button).grab_focus()
+
+
+func _close_settings() -> void:
+	Settings.save_settings()
+	_settings.visible = false
+	if _settings_return:
+		_settings_return.visible = true
+
+
+func _build_pause() -> void:
+	var box := _center_box("Pause")
+	_pause = box.get_meta("root")
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.55)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause.add_child(shade)
+	_pause.move_child(shade, 0)
+	box.add_child(_label("PAUSED", 46))
+	_pause_stats = _label("", 16, Color(0.75, 0.72, 0.68))
+	box.add_child(_pause_stats)
+	_spacer(box, 16)
+	var first := _button(box, "RESUME", func(): resume_pressed.emit())
+	_pause.set_meta("first_btn", first)
+	_button(box, "SETTINGS", func(): _open_settings(_pause))
+	_button(box, "RESTART CLIMB", func():
+		_pause.visible = false
+		_confirm.visible = true)
+	_button(box, "MAIN MENU", func(): main_menu_pressed.emit())
+
+
+func _build_confirm() -> void:
+	var box := _center_box("Confirm")
+	_confirm = box.get_meta("root")
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.7)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_confirm.add_child(shade)
+	_confirm.move_child(shade, 0)
+	box.add_child(_label("RESTART FROM THE BOTTOM?", 34))
+	box.add_child(_label("Your current climb will be lost. Personal best is kept.", 16, Color(0.75, 0.72, 0.68)))
+	_spacer(box, 16)
+	_button(box, "YES, START OVER", func(): restart_confirmed.emit())
+	_button(box, "CANCEL", func():
+		_confirm.visible = false
+		_pause.visible = true)
+
+
+func _build_ending() -> void:
+	var box := _center_box("Ending")
+	_ending = box.get_meta("root")
+	var shade := ColorRect.new()
+	shade.color = Color(0.05, 0.02, 0.0, 0.6)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ending.add_child(shade)
+	_ending.move_child(shade, 0)
+	box.add_child(_label("THE HEART OF THE HOLLOW", 48, Color(1.0, 0.85, 0.6)))
+	box.add_child(_label("The machine falls silent beneath you.", 18, Color(0.85, 0.75, 0.65)))
+	_spacer(box, 12)
+	_ending_stats = _label("", 18)
+	box.add_child(_ending_stats)
+	_spacer(box, 20)
+	_button(box, "CLIMB AGAIN", func(): restart_confirmed.emit())
+	_button(box, "MAIN MENU", func(): main_menu_pressed.emit())

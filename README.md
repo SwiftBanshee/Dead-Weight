@@ -1,0 +1,41 @@
+# DEAD WEIGHT
+
+A Foddian grappling-hook climb through THE HOLLOW, a huge abandoned machine. You can't jump. You climb with the rope, swinging, momentum, and weight.
+
+Engine: Godot 4.7 (GDScript). All art is drawn by code and all audio is synthesized when the game starts, so there are no asset files.
+
+## Controls
+| Input | Action |
+|---|---|
+| Mouse | Aim (virtual crosshair, sensitivity in Settings) |
+| Hold Left Mouse | Fire the hook and hang on. Release to let go. |
+| W / Space | Reel in |
+| S / Shift | Reel out |
+| Mouse wheel | Fine reel |
+| A / D | Pump the swing (shuffle when standing) |
+| E / Right Mouse | Lift a load / throw it toward the crosshair |
+| Esc | Pause |
+
+Steel with a cyan rim (girders, bolts, gears, chains, piston heads, moving platforms) holds the hook. Rust, stone, hot plate and oil do not.
+
+## Systems
+- **Rope physics**: an inextensible rope with slack, a custom integrator, reeling that conserves angular momentum (reeling in speeds up a swing), wrapping around static corners, and anchors on moving and rotating bodies.
+- **Weight**: a load adds mass. You reel and pump more slowly and walk more slowly, and vents lift you less. Throwing a load kicks you the opposite way. Counterweight lifts compare the basket weight × gear ratio with the platform weight. Crumbling planks fail faster under a heavy load.
+- **Hazards**: rotating gears, horizontal and vertical movers, slamming pistons, swinging chains, heat vents, oil-slick surfaces, crumbling scaffolds, falling debris (with a warning before each drop), crosswind in the shaft, and narrow ledges.
+- **Sections**: Scrapyard → Furnace → Engine Room → Shaft → Core (about 825 m). There are no checkpoints. A broad ledge catches most falls, but not all of them.
+- **Saving**: your climb (position, time, falls) is saved every 5 s, when you pause and when you quit. Continue resumes it. Personal best is stored separately.
+
+## Code map
+- `scripts/main.gd`: states, height and falls tracking, audio mix, saving
+- `scripts/player/`: the worker (physics, hook, carrying) and the rope/aim renderer
+- `scripts/world/level.gd`: the full level layout. The `world/*.gd` files beside it are its building blocks.
+- `scripts/fx/`: parallax background, fog/vignette overlay, particles and glows
+- `scripts/autoload/`: `Settings` (input map, config, buses) and `Sfx` (sound synthesis and playback)
+- `scripts/ui/`: HUD, menus, theme
+
+## Dev checks
+```
+godot --headless --path . -- --selftest   # physics + reachability checks
+godot --path . -- --flowtest              # menu/pause/continue/ending flow
+godot --path . -- --shots                 # screenshots of each section to user://
+```

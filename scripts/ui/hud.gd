@@ -1,0 +1,109 @@
+class_name HUD
+extends Control
+## Minimal in-game UI: height, personal best, a slim altitude rail,
+## zone titles, fall notices, context prompts and the crosshair.
+
+var height_m := 0.0
+var best_m := 0.0
+var cursor := Vector2.ZERO
+var cursor_state := 0       # 0 none, 1 valid, 2 invalid surface, 3 out of range
+var show_cursor := true
+var prompt := ""
+var prompt_pos := Vector2.ZERO
+var hints_alpha := 0.0
+var _zone_title := ""
+var _zone_sub := ""
+var _zone_t := 0.0
+var _fall_text := ""
+var _fall_t := 0.0
+var _font: Font
+var _time := 0.0
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_font = UITheme.font()
+
+
+func show_zone(title: String, sub: String) -> void:
+	_zone_title = title
+	_zone_sub = sub
+	_zone_t = 4.5
+
+
+func show_fall(meters: float) -> void:
+	_fall_text = "-%d m" % int(meters)
+	_fall_t = 3.0
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	_zone_t = maxf(0.0, _zone_t - delta)
+	_fall_t = maxf(0.0, _fall_t - delta)
+	queue_redraw()
+
+
+func _draw() -> void:
+	var vp := get_viewport_rect().size
+	# height + best
+	var hcol := Color(0.9, 0.87, 0.8, 0.9)
+	draw_string(_font, Vector2(34, vp.y - 50), "%d" % int(height_m), HORIZONTAL_ALIGNMENT_LEFT, -1, 44, hcol)
+	var w := _font.get_string_size("%d" % int(height_m), HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x
+	draw_string(_font, Vector2(40 + w, vp.y - 50), "m", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(hcol, 0.6))
+	draw_string(_font, Vector2(36, vp.y - 24), "BEST  %d m" % int(best_m), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.65, 0.3, 0.75))
+	if _fall_t > 0.0:
+		var a := clampf(_fall_t, 0.0, 1.0)
+		draw_string(_font, Vector2(40 + w + 34, vp.y - 50), _fall_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1.0, 0.35, 0.25, a * 0.85))
+	# altitude rail
+	var rx := vp.x - 26.0
+	var rt := 60.0
+	var rb := vp.y - 60.0
+	draw_line(Vector2(rx, rt), Vector2(rx, rb), Color(1, 1, 1, 0.12), 2.0)
+	var total := Zones.height_m(Zones.SUMMIT_Y)
+	for z in Zones.LIST:
+		var zm := clampf(Zones.height_m(z.bottom) / total, 0.0, 1.0)
+		var zy := lerpf(rb, rt, zm)
+		draw_line(Vector2(rx - 5, zy), Vector2(rx + 5, zy), Color(1, 1, 1, 0.25), 1.0)
+	var by := lerpf(rb, rt, clampf(best_m / total, 0.0, 1.0))
+	draw_line(Vector2(rx - 7, by), Vector2(rx + 7, by), Color(1.0, 0.6, 0.25, 0.85), 2.0)
+	var py := lerpf(rb, rt, clampf(height_m / total, 0.0, 1.0))
+	draw_circle(Vector2(rx, py), 4.0, Color(0.95, 0.95, 0.9, 0.95))
+	draw_circle(Vector2(rx, rt), 3.0, Color(1.0, 0.7, 0.4, 0.6 + 0.3 * sin(_time * 3.0)))
+	# zone banner
+	if _zone_t > 0.0:
+		var a2 := clampf(minf(_zone_t, 4.5 - _zone_t) * 1.2, 0.0, 1.0)
+		var ts := _font.get_string_size(_zone_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 40)
+		draw_string(_font, Vector2((vp.x - ts.x) * 0.5, vp.y * 0.2), _zone_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 40, Color(0.95, 0.9, 0.82, a2 * 0.9))
+		var ss := _font.get_string_size(_zone_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
+		draw_string(_font, Vector2((vp.x - ss.x) * 0.5, vp.y * 0.2 + 30), _zone_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.8, 0.75, 0.7, a2 * 0.7))
+		draw_line(Vector2(vp.x * 0.5 - 80, vp.y * 0.2 + 44), Vector2(vp.x * 0.5 + 80, vp.y * 0.2 + 44), Color(1.0, 0.55, 0.2, a2 * 0.6), 1.0)
+	# control hints (only at the very start of a climb)
+	if hints_alpha > 0.01:
+		var lines := [
+			"HOLD LEFT MOUSE  fire & hang on   |   RELEASE  let go",
+			"W / SPACE  reel in    S  reel out    WHEEL  fine reel",
+			"A / D  pump the swing    E / RIGHT MOUSE  lift / throw a load",
+		]
+		for i in lines.size():
+			var s: String = lines[i]
+			var sz := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
+			draw_string(_font, Vector2((vp.x - sz.x) * 0.5, vp.y - 120 + i * 24), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.85, 0.82, 0.75, hints_alpha * 0.75))
+	# context prompt (e.g. over a crate)
+	if prompt != "":
+		var psz := _font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15)
+		draw_string(_font, prompt_pos - Vector2(psz.x * 0.5, 0), prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.85, 0.5, 0.85))
+	# crosshair
+	if show_cursor:
+		var c := cursor
+		var col := Color(0.9, 0.9, 0.9, 0.8)
+		match cursor_state:
+			1: col = Color(0.55, 0.95, 1.0, 0.95)
+			2: col = Color(1.0, 0.4, 0.3, 0.9)
+			3: col = Color(0.7, 0.7, 0.7, 0.5)
+		draw_arc(c, 7.0, 0, TAU, 20, col, 1.4, true)
+		for i in 4:
+			var a3 := i * PI * 0.5
+			var o := Vector2(cos(a3), sin(a3))
+			draw_line(c + o * 10.0, c + o * 15.0, col, 1.4, true)
+		draw_circle(c, 1.4, col)
