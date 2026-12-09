@@ -6,7 +6,11 @@ extends Control
 var height_m := 0.0
 var best_m := 0.0
 var cursor := Vector2.ZERO
-var cursor_state := 0       # 0 none, 1 valid, 2 invalid surface, 3 out of range
+var cursor_state := 0       # 0 none, 1 valid, 2 invalid surface, 3 out of range, 4 stone (brake only)
+var voice_text := ""
+var voice_full := ""
+var voice_alpha := 0.0
+var voice_pos := Vector2.ZERO
 var show_cursor := true
 var prompt := ""
 var prompt_pos := Vector2.ZERO
@@ -84,6 +88,7 @@ func _draw() -> void:
 			"HOLD LEFT MOUSE  fire & hang on   |   RELEASE  let go",
 			"W / SPACE  reel in    S  reel out    WHEEL  fine reel",
 			"A / D  pump the swing    E / RIGHT MOUSE  lift / throw a load",
+			"STONE WALLS  hook them to slow a fall: no swinging, no reeling in",
 		]
 		for i in lines.size():
 			var s: String = lines[i]
@@ -93,6 +98,17 @@ func _draw() -> void:
 	if prompt != "":
 		var psz := _font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15)
 		draw_string(_font, prompt_pos - Vector2(psz.x * 0.5, 0), prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.85, 0.5, 0.85))
+	# inner monologue, above the worker
+	if voice_alpha > 0.01 and voice_full != "":
+		var fs := 16
+		var full := _font.get_string_size(voice_full, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		var bp := Vector2(voice_pos.x - full.x * 0.5, voice_pos.y - 6.0)
+		bp.x = clampf(bp.x, 16.0, vp.x - full.x - 16.0)
+		bp.y = clampf(bp.y, 40.0, vp.y - 140.0)
+		var box := Rect2(bp + Vector2(-10, -full.y + 2), full + Vector2(20, 8))
+		draw_rect(box, Color(0.03, 0.03, 0.04, 0.55 * voice_alpha))
+		draw_line(box.position + Vector2(0, box.size.y), box.end, Color(1.0, 0.7, 0.35, 0.35 * voice_alpha), 1.0)
+		draw_string(_font, bp, voice_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.93, 0.9, 0.84, 0.95 * voice_alpha))
 	# crosshair
 	if show_cursor:
 		var c := cursor
@@ -101,6 +117,7 @@ func _draw() -> void:
 			1: col = Color(0.55, 0.95, 1.0, 0.95)
 			2: col = Color(1.0, 0.4, 0.3, 0.9)
 			3: col = Color(0.7, 0.7, 0.7, 0.5)
+			4: col = Color(1.0, 0.72, 0.3, 0.9)
 		draw_arc(c, 7.0, 0, TAU, 20, col, 1.4, true)
 		for i in 4:
 			var a3 := i * PI * 0.5

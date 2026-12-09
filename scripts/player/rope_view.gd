@@ -95,7 +95,10 @@ func _draw_aim(hand: Vector2) -> void:
 	var point: Vector2 = _probe.point
 	var valid: bool = _probe.valid
 	var hit: bool = _probe.hit
+	var brake: bool = _probe.get("brake", false)
 	var col := Color(0.55, 0.95, 1.0, 0.55) if valid else (Color(1.0, 0.35, 0.25, 0.45) if hit else Color(0.8, 0.8, 0.8, 0.18))
+	if brake:
+		col = Color(1.0, 0.72, 0.3, 0.55)
 	# dashed guide line
 	var d := point - hand
 	var length := d.length()
@@ -107,7 +110,12 @@ func _draw_aim(hand: Vector2) -> void:
 			var b := hand + dir * minf(t + 6.0, length)
 			draw_line(a, b, Color(col.r, col.g, col.b, col.a * 0.6), 1.0, true)
 			t += 14.0
-	if valid:
+	if brake:
+		# a bracket: "this will hold, but only as a brake"
+		draw_line(point + Vector2(-6, -6), point + Vector2(-6, 6), col, 1.6, true)
+		draw_line(point + Vector2(6, -6), point + Vector2(6, 6), col, 1.6, true)
+		draw_line(point + Vector2(-6, 0), point + Vector2(6, 0), Color(col, col.a * 0.6), 1.0, true)
+	elif valid:
 		var pulse := 0.5 + 0.5 * sin(_time * 8.0)
 		var r := 6.0 + pulse * 2.0
 		draw_arc(point, r, 0.0, TAU, 20, col, 1.5, true)

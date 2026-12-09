@@ -16,7 +16,7 @@ Engine: Godot 4.7 (GDScript). All art is drawn by code and all audio is synthesi
 | E / Right Mouse | Lift a load / throw it toward the crosshair |
 | Esc | Pause |
 
-Steel with a cyan rim (girders, bolts, gears, chains, piston heads, moving platforms) holds the hook. Rust, stone, hot plate and oil do not.
+Steel with a cyan rim (girders, bolts, gears, chains, piston heads, moving platforms) holds the hook. Rust, hot plate and oil do not. Stone walls (amber bracket on the aim line) take the hook only as a brake: it slows a fall and can skid or tear loose, but you can't swing or reel in on it. A small aim assist snaps to a hold a few degrees off the crosshair.
 
 ## Systems
 - **Rope physics**: an inextensible rope with slack, a custom integrator, reeling that conserves angular momentum (reeling in speeds up a swing), wrapping around static corners, and anchors on moving and rotating bodies.
@@ -27,7 +27,7 @@ Steel with a cyan rim (girders, bolts, gears, chains, piston heads, moving platf
 
 ## Code map
 - `scripts/main.gd`: states, height and falls tracking, audio mix, saving
-- `scripts/player/`: the worker (physics, hook, carrying) and the rope/aim renderer
+- `scripts/player/`: the worker (physics, hook, carrying), the rope/aim renderer, and the inner monologue (`inner_voice.gd`, toggle in Settings)
 - `scripts/world/level.gd`: the full level layout. The `world/*.gd` files beside it are its building blocks.
 - `scripts/fx/`: parallax background, fog/vignette overlay, particles and glows
 - `scripts/autoload/`: `Settings` (input map, config, buses) and `Sfx` (sound synthesis and playback)

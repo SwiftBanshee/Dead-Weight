@@ -213,6 +213,16 @@ func _build_settings() -> void:
 			Sfx.play("clank_small", -8.0))
 	_slider_row(inner, "Screen shake", 0.0, 1.5, 0.05, Settings.screen_shake, "%.2fx",
 		func(x): Settings.screen_shake = x)
+	_slider_row(inner, "Voice volume", 0.0, 1.0, 0.01, Settings.voice_volume, "pct",
+		func(x):
+			Settings.voice_volume = x
+			Settings.apply()
+			Sfx.play_syllable(randi() % 5))
+	var mono := CheckButton.new()
+	mono.text = "Inner monologue"
+	mono.button_pressed = Settings.monologue
+	mono.toggled.connect(func(on: bool): Settings.monologue = on)
+	inner.add_child(mono)
 	var fs := CheckButton.new()
 	fs.text = "Fullscreen"
 	fs.button_pressed = Settings.fullscreen

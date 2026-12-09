@@ -40,6 +40,8 @@ func _ready() -> void:
 			pm.friction = 0.85
 	physics_material_override = pm
 	set_meta("grapple", mat == Mat.STEEL or mat == Mat.BOLT)
+	if mat == Mat.STONE:
+		set_meta("brake", true)   # the hook bites into masonry just enough to slow a fall
 
 
 func world_corners() -> PackedVector2Array:

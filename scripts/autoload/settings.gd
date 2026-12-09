@@ -11,6 +11,8 @@ var music_volume := 0.6
 var sfx_volume := 0.9
 var screen_shake := 1.0
 var fullscreen := false
+var monologue := true
+var voice_volume := 0.8
 
 
 func _ready() -> void:
@@ -22,7 +24,7 @@ func _ready() -> void:
 
 
 func _setup_buses() -> void:
-	for bus_name in ["Music", "SFX"]:
+	for bus_name in ["Music", "SFX", "Voice"]:
 		if AudioServer.get_bus_index(bus_name) == -1:
 			AudioServer.add_bus()
 			var idx := AudioServer.bus_count - 1
@@ -68,6 +70,8 @@ func load_settings() -> void:
 	sfx_volume = float(cfg.get_value("audio", "sfx", sfx_volume))
 	screen_shake = float(cfg.get_value("video", "screen_shake", screen_shake))
 	fullscreen = bool(cfg.get_value("video", "fullscreen", fullscreen))
+	monologue = bool(cfg.get_value("audio", "monologue", monologue))
+	voice_volume = float(cfg.get_value("audio", "voice", voice_volume))
 
 
 func save_settings() -> void:
@@ -78,6 +82,8 @@ func save_settings() -> void:
 	cfg.set_value("audio", "sfx", sfx_volume)
 	cfg.set_value("video", "screen_shake", screen_shake)
 	cfg.set_value("video", "fullscreen", fullscreen)
+	cfg.set_value("audio", "monologue", monologue)
+	cfg.set_value("audio", "voice", voice_volume)
 	cfg.save(PATH)
 
 
@@ -85,6 +91,7 @@ func apply() -> void:
 	_set_bus("Master", master_volume)
 	_set_bus("Music", music_volume)
 	_set_bus("SFX", sfx_volume)
+	_set_bus("Voice", voice_volume)
 	if DisplayServer.get_name() != "headless":
 		var cur := DisplayServer.window_get_mode()
 		var is_fs := cur == DisplayServer.WINDOW_MODE_FULLSCREEN or cur == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN

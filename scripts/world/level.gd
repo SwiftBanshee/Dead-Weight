@@ -79,7 +79,7 @@ func steel(cx: float, top: float, w: float, h := 16.0) -> void:
 
 
 func bolt(cx: float, cy: float) -> void:
-	_block(Rect2(cx - 8, cy - 8, 16, 16), Block.Mat.BOLT)
+	_block(Rect2(cx - 12, cy - 12, 24, 24), Block.Mat.BOLT)
 	_decor_at(cy).pipe(Vector2(cx, cy - 8), Vector2(cx, cy - 60), 3.0, Color(0.1, 0.09, 0.09))
 
 
@@ -315,7 +315,8 @@ func _shaft() -> void:
 	bolt(720, -8660)
 	bolt(900, -8880)
 	steel(1120, -9060, 100)
-	rust(420, -9230, 490, 14)              # narrow emergency ledge
+	rust(420, -9230, 490, 14)              # narrow emergency ledges
+	rust(1110, -8640, 1180, 14)
 	bolt(880, -9280)
 	bolt(700, -9500)
 	debris(800, -10760, 3.5, 6.0)

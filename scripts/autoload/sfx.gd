@@ -21,10 +21,14 @@ var _loop_target: Dictionary = {}  # name -> linear volume target
 var _rng := RandomNumberGenerator.new()
 var _saw_table := PackedFloat32Array()
 var _pending_2d: Array = []   # WeakRefs to positional loop players created before audio was ready
+var _voice: Array[AudioStreamPlayer] = []
+var _voice_i := 0
+## vowel formants (F1, F2) for the worker's mumbled voice: a e i o u
+const VOWELS := [[730.0, 1090.0], [530.0, 1840.0], [300.0, 2200.0], [570.0, 840.0], [320.0, 870.0]]
 
 const LOOP_DEFS := {
 	"music_pad": "Music", "music_pulse": "Music", "music_high": "Music",
-	"machine": "SFX", "wind": "SFX", "whoosh": "SFX", "creak": "SFX",
+	"machine": "SFX", "wind": "SFX", "whoosh": "SFX", "creak": "SFX", "scrape": "SFX",
 }
 
 
@@ -42,6 +46,11 @@ func _ready() -> void:
 		p2.attenuation = 1.6
 		add_child(p2)
 		_pool2d.append(p2)
+	for i in 3:
+		var vp := AudioStreamPlayer.new()
+		vp.bus = "Voice"
+		add_child(vp)
+		_voice.append(vp)
 	for loop_name in LOOP_DEFS:
 		var lp := AudioStreamPlayer.new()
 		lp.bus = LOOP_DEFS[loop_name]
@@ -91,6 +100,19 @@ func play_at(sound: String, pos: Vector2, volume_db := 0.0, pitch := 1.0, pitch_
 	p.stream = streams[sound]
 	p.volume_db = volume_db
 	p.pitch_scale = maxf(0.05, pitch * (1.0 + _rng.randf_range(-pitch_jitter, pitch_jitter)))
+	p.play()
+
+
+## One mumbled syllable of the inner monologue (vowel 0..4).
+func play_syllable(vowel: int, pitch := 1.0, volume_db := -9.0) -> void:
+	var key := "syl_%d" % clampi(vowel, 0, VOWELS.size() - 1)
+	if not audio_ready or not streams.has(key):
+		return
+	var p := _voice[_voice_i]
+	_voice_i = (_voice_i + 1) % _voice.size()
+	p.stream = streams[key]
+	p.volume_db = volume_db
+	p.pitch_scale = pitch * (1.0 + _rng.randf_range(-0.05, 0.05))
 	p.play()
 
 
@@ -158,6 +180,9 @@ func _generate_all() -> void:
 	s["wind"] = _wav(_wind(rng), true)
 	s["whoosh"] = _wav(_whoosh(rng), true)
 	s["creak"] = _wav(_creak(rng, 1.5, 1.0), true)
+	s["scrape"] = _wav(_scrape(rng), true)
+	for v in VOWELS.size():
+		s["syl_%d" % v] = _wav(_syllable(VOWELS[v][0], VOWELS[v][1], rng), false)
 	s["music_pad"] = _wav(_music_pad(), true)
 	s["music_pulse"] = _wav(_music_pulse(rng), true)
 	s["music_high"] = _wav(_music_high(), true)
@@ -422,6 +447,51 @@ func _creak(rng: RandomNumberGenerator, dur: float, density: float) -> PackedFlo
 			var pulse := 1.0 if fmod(ph * 0.12, 1.0) < 0.5 else 0.35
 			b[(start + j) % n] += sin(TAU * ph) * pulse * sin(PI * float(j) / length) * 0.5
 	return _normalize(b, 0.6)
+
+
+## Hook claws skidding down masonry: gritty band noise with crackle.
+func _scrape(rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var b := _new_buf(1.4)
+	var low := 0.0
+	var band := 0.0
+	for i in b.size():
+		var t := float(i) / SR
+		var fc := 1900.0 + 500.0 * sin(TAU * 3.0 * t)
+		var f := 2.0 * sin(PI * fc / SR)
+		var x := rng.randf_range(-1.0, 1.0)
+		low += f * band
+		var high := x - low - 0.5 * band
+		band += f * high
+		var crackle := 1.0 if rng.randf() < 0.004 else 0.0
+		b[i] = band * (0.6 + 0.4 * sin(TAU * 17.0 * t)) + crackle * rng.randf_range(-1.0, 1.0)
+	return _normalize(_seamless(b, 0.15), 0.6)
+
+
+## A short voiced vowel: glottal buzz through two formant resonators.
+func _syllable(f1: float, f2: float, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var dur := 0.12
+	var b := _new_buf(dur)
+	var ph := 0.0
+	var l1 := 0.0
+	var b1 := 0.0
+	var l2 := 0.0
+	var b2 := 0.0
+	var g1 := 2.0 * sin(PI * f1 / SR)
+	var g2 := 2.0 * sin(PI * f2 / SR)
+	for i in b.size():
+		var t := float(i) / SR
+		var f0 := 122.0 * (1.0 + 0.04 * sin(TAU * 6.0 * t)) * (1.0 - 0.1 * t / dur)
+		ph = fmod(ph + f0 / SR, 1.0)
+		var src := _saw(ph) + rng.randf_range(-0.08, 0.08)
+		l1 += g1 * b1
+		var h1 := src - l1 - 0.2 * b1
+		b1 += g1 * h1
+		l2 += g2 * b2
+		var h2 := src - l2 - 0.25 * b2
+		b2 += g2 * h2
+		var env := minf(1.0, t * 70.0) * pow(maxf(0.0, 1.0 - t / dur), 1.4)
+		b[i] = (b1 + b2 * 0.5) * env
+	return _normalize(b, 0.55)
 
 
 func _machine(rng: RandomNumberGenerator) -> PackedFloat32Array:

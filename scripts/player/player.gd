@@ -13,6 +13,7 @@ signal hook_missed(pos: Vector2)
 signal hook_released
 signal picked_up(crate: Node)
 signal thrown(crate: Node)
+signal brake_ripped(pos: Vector2)
 
 const GRAVITY := 900.0
 const BASE_MASS := 2.0
@@ -31,6 +32,11 @@ const DRAG := 0.00038          # quadratic air drag -> terminal velocity ~1540 p
 const ROPE_STIFFNESS := 0.35   # Baumgarte factor for rope length correction
 const PICKUP_RANGE := 40.0
 const THROW_IMPULSE := 620.0
+const BRAKE_DECEL := 3200.0    # most a stone-wall hook can slow you per second (px/s^2)
+const BRAKE_DAMP := 5.0        # stone hooks kill swinging
+const BRAKE_RIP := MAX_ROPE + 260.0
+## aim assist: if the crosshair is a hair off a hold, these extra rays find it
+const ASSIST_DEG := [1.5, -1.5, 3.0, -3.0, 4.5, -4.5, 6.0, -6.0]
 
 const MASK_GRAPPLE := 1 | 4    # world + props (props block but cannot be hooked)
 const MASK_WRAP := 8           # static geometry only
@@ -43,6 +49,10 @@ var hook_target_body: Node2D = null
 var hook_target_local := Vector2.ZERO
 var hook_target_point := Vector2.ZERO
 var hook_target_valid := false
+var hook_target_brake := false
+var anchor_brake := false       # hooked into stone: brakes a fall, no swinging, no reeling in
+var brake_slip := 0.0           # px/s the line is skidding right now
+var _brake_rip := false
 
 var anchor_body: Node2D = null
 var anchor_local := Vector2.ZERO
@@ -149,7 +159,8 @@ func teleport(pos: Vector2, vel := Vector2.ZERO) -> void:
 
 
 ## Raycast used both for firing and for the aim indicator.
-## Returns {point, valid, body, normal, in_range, hit}
+## Returns {point, valid, brake, assisted, body, normal, hit}
+## valid + brake = stone wall (holds as a brake only).
 func probe_aim(space: PhysicsDirectSpaceState2D = null) -> Dictionary:
 	if space == null:
 		space = get_world_2d().direct_space_state
@@ -158,22 +169,44 @@ func probe_aim(space: PhysicsDirectSpaceState2D = null) -> Dictionary:
 	if dir.length() < 1.0:
 		dir = Vector2.UP
 	dir = dir.normalized()
+	var main := _cast(space, from, dir)
+	if main.valid and not main.brake:
+		return main
+	# a near miss on a real hold beats a direct hit on stone
+	for a: float in ASSIST_DEG:
+		var r := _cast(space, from, dir.rotated(deg_to_rad(a)))
+		if r.valid and not r.brake:
+			r.assisted = true
+			return r
+	return main
+
+
+func _cast(space: PhysicsDirectSpaceState2D, from: Vector2, dir: Vector2) -> Dictionary:
 	var to := from + dir * MAX_ROPE
 	var q := PhysicsRayQueryParameters2D.create(from, to, MASK_GRAPPLE, [get_rid()])
 	var res := space.intersect_ray(q)
 	if res.is_empty():
-		return {"point": to, "valid": false, "body": null, "normal": Vector2.ZERO, "hit": false}
+		return {"point": to, "valid": false, "brake": false, "assisted": false, "body": null, "normal": Vector2.ZERO, "hit": false}
 	var body = res.collider
 	var valid: bool = body != null and body.has_meta("grapple") and bool(body.get_meta("grapple"))
-	if body is Node and (body as Node).has_method("can_grapple"):
-		valid = valid and body.can_grapple()
-	return {"point": res.position, "valid": valid, "body": body, "normal": res.normal, "hit": true}
+	if valid and body is Node and (body as Node).has_method("can_grapple"):
+		valid = bool(body.call("can_grapple"))
+	var brake := false
+	if not valid and body != null and body.has_meta("brake"):
+		valid = true
+		brake = true
+	return {"point": res.position, "valid": valid, "brake": brake, "assisted": false, "body": body, "normal": res.normal, "hit": true}
 
 
 ## ------------------------------------------------------------------ input / per-frame logic
 
 func _physics_process(delta: float) -> void:
 	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
+	if _brake_rip:
+		_brake_rip = false
+		var at := anchor_world
+		detach(false)
+		brake_ripped.emit(at)
 	var want_grapple := controls_enabled and Input.is_action_pressed("grapple")
 	if want_grapple and not _grapple_held:
 		_fire_hook()
@@ -202,11 +235,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not controls_enabled or hook_state != Hook.ATTACHED:
 		return
 	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP and not anchor_brake:
 			rope_len = maxf(_min_len(), rope_len - 14.0)
 			Sfx.play("tick", -12.0, 1.2)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			rope_len = minf(MAX_ROPE, rope_len + 14.0)
+			rope_len = maxf(rope_len, minf(MAX_ROPE, rope_len + 14.0))
 			Sfx.play("tick", -12.0, 0.8)
 
 
@@ -215,6 +248,7 @@ func _fire_hook() -> void:
 		detach()
 	var probe := probe_aim()
 	hook_target_valid = probe.valid
+	hook_target_brake = probe.brake
 	hook_target_body = null
 	if probe.body is Node2D:
 		hook_target_body = probe.body
@@ -275,6 +309,7 @@ func _attach(point: Vector2) -> void:
 	anchor_world = point
 	_anchor_prev = point
 	anchor_vel = Vector2.ZERO
+	anchor_brake = hook_target_brake
 	wraps.clear()
 	rope_len = clampf(global_position.distance_to(point), MIN_ROPE, MAX_ROPE)
 	hook_state = Hook.ATTACHED
@@ -288,6 +323,8 @@ func detach(play_sound := true) -> void:
 		if play_sound:
 			hook_released.emit()
 	anchor_body = null
+	anchor_brake = false
+	brake_slip = 0.0
 	wraps.clear()
 	rope_taut = false
 	rope_tension = 0.0
@@ -302,14 +339,14 @@ func _update_reel(delta: float) -> void:
 		return
 	var heavy := sqrt(BASE_MASS / total_mass())
 	var before := rope_len
-	if Input.is_action_pressed("reel_in"):
+	if Input.is_action_pressed("reel_in") and not anchor_brake:
 		var slack_now := (rope_len - _wrap_fixed_length()) - global_position.distance_to(current_pivot())
 		var spd := REEL_IN_SPEED * heavy
 		if slack_now > 6.0:
 			spd *= 3.0  # take up slack quickly
 		rope_len = maxf(_min_len(), rope_len - spd * delta)
 	elif Input.is_action_pressed("reel_out"):
-		rope_len = minf(MAX_ROPE, rope_len + REEL_OUT_SPEED * delta)
+		rope_len = maxf(rope_len, minf(MAX_ROPE, rope_len + REEL_OUT_SPEED * delta))
 	_reel_accum += absf(rope_len - before)
 	if _reel_accum > 22.0:
 		_reel_accum = 0.0
@@ -445,12 +482,13 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 
 	# --- player control
 	if attached and rope_taut and not grounded:
-		var n := (p - current_pivot()).normalized()
-		var t := Vector2(-n.y, n.x)
-		if t.x < 0.0:
-			t = -t
-		var below := clampf(n.y + 0.45, 0.0, 1.0)
-		v += t * input_x * PUMP_ACCEL * (BASE_MASS / m) * below * dt
+		if not anchor_brake:
+			var n := (p - current_pivot()).normalized()
+			var t := Vector2(-n.y, n.x)
+			if t.x < 0.0:
+				t = -t
+			var below := clampf(n.y + 0.45, 0.0, 1.0)
+			v += t * input_x * PUMP_ACCEL * (BASE_MASS / m) * below * dt
 	elif grounded:
 		var load_k := BASE_MASS / m
 		var accel := WALK_ACCEL * (0.12 if slippery else 1.0)
@@ -468,6 +506,7 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 	# --- rope constraint (inextensible, slack allowed)
 	rope_taut = false
 	rope_tension = 0.0
+	brake_slip = 0.0
 	if attached:
 		var pivot := current_pivot()
 		var L := maxf(rope_len - _wrap_fixed_length(), 4.0)
@@ -479,6 +518,12 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 			var rel := v - pivot_vel
 			var vr := rel.dot(n)
 			var err := L - dist
+			if anchor_brake and err < 0.0:
+				# the line skidded: pay it out to where the body actually is
+				rope_len += -err
+				err = 0.0
+				if rope_len > BRAKE_RIP:
+					_brake_rip = true
 			var vr_max := 0.0
 			if err < 0.0:
 				vr_max = maxf(err * ROPE_STIFFNESS / dt, -700.0)
@@ -486,9 +531,20 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 				vr_max = err / dt
 			if vr > vr_max:
 				var dvr := vr - vr_max
-				v -= n * dvr
-				rope_tension = dvr / dt
+				# stone hook: the line can only bleed off so much speed; the rest skids it out
+				var hold := BRAKE_DECEL * (BASE_MASS / m) * dt
+				if anchor_brake and dvr > hold:
+					brake_slip = dvr - hold
+					v -= n * hold
+					rope_tension = hold / dt
+				else:
+					v -= n * dvr
+					rope_tension = dvr / dt
 			rope_taut = dist >= L - 2.0
+			if anchor_brake and rope_taut:
+				var tn := Vector2(-n.y, n.x)
+				var vt := (v - pivot_vel).dot(tn)
+				v -= tn * vt * (1.0 - exp(-BRAKE_DAMP * dt))
 
 	state.linear_velocity = v
 	_prev_vel = v

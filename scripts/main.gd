@@ -18,6 +18,7 @@ var background: Background
 var overlay: Overlay
 var hud: HUD
 var menus: Menus
+var voice: InnerVoice
 
 var cursor := Vector2(640, 300)
 var best_m := 0.0
@@ -34,6 +35,11 @@ var _was_fast_fall := false
 var _summit_reached := false
 var _autotest := false
 var _pickup_t := -100.0
+var _spark_t := 0.0
+var _miss_times: Array[float] = []
+var _said := {}                # one-off lines already spoken this run
+var _run_start_best := 0.0
+var _recover_to := 0.0         # height (m) to climb back to after a big fall
 
 
 func _ready() -> void:
@@ -97,6 +103,10 @@ func _build_scene() -> void:
 	menus.restart_confirmed.connect(_on_restart)
 	menus.main_menu_pressed.connect(_on_main_menu)
 	menus.quit_pressed.connect(_on_quit)
+	voice = InnerVoice.new()
+	voice.process_mode = Node.PROCESS_MODE_PAUSABLE
+	voice.hud = hud
+	add_child(voice)
 
 
 func _build_level() -> void:
@@ -117,7 +127,8 @@ func _build_level() -> void:
 		player.hook_attached.connect(_on_hook_attached)
 		player.hook_missed.connect(_on_hook_missed)
 		player.hook_released.connect(func(): Sfx.play("tick", -8.0, 0.7))
-		player.picked_up.connect(func(_c): _pickup_t = run_time)
+		player.picked_up.connect(_on_picked_up)
+		player.brake_ripped.connect(_on_brake_ripped)
 		player.thrown.connect(func(_c): cam.add_trauma(0.08))
 		rope_view = preload("res://scripts/player/rope_view.gd").new()
 		rope_view.player = player
@@ -139,6 +150,7 @@ func _enter_menu() -> void:
 	cam.snap_to(Vector2(800, -200))
 	_menu_t = 0.0
 	hud.visible = false
+	voice.clear()
 	Sfx.silence_loops(true)
 	menus.show_main(_has_saved_run(), best_m)
 
@@ -160,6 +172,7 @@ func _on_new_climb() -> void:
 	_reset_run()
 	_start_playing()
 	cam.snap_to(player.global_position + Vector2(0, -70))
+	voice.event("start")
 
 
 func _on_continue() -> void:
@@ -167,6 +180,7 @@ func _on_continue() -> void:
 		_reset_run()
 	_start_playing()
 	cam.snap_to(player.global_position + Vector2(0, -70))
+	voice.event("continue")
 
 
 func _reset_run() -> void:
@@ -177,6 +191,7 @@ func _reset_run() -> void:
 	fallen_m = 0.0
 	_hints = true
 	_summit_reached = false
+	_new_run_voice()
 	_clear_saved_run()
 
 
@@ -187,6 +202,7 @@ func _pause() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Sfx.silence_loops(true)
+	voice.clear()
 	_save_run()
 	menus.show_pause(_stats_text())
 
@@ -201,6 +217,7 @@ func _on_restart() -> void:
 	_reset_run()
 	_start_playing()
 	cam.snap_to(player.global_position + Vector2(0, -70))
+	voice.event("start")
 
 
 func _on_main_menu() -> void:
@@ -307,6 +324,8 @@ func _update_play(delta: float) -> void:
 	var probe: Dictionary = rope_view._probe
 	if player.hook_state == Player.Hook.ATTACHED or probe.is_empty():
 		hud.cursor_state = 0
+	elif probe.get("brake", false):
+		hud.cursor_state = 4
 	elif probe.valid:
 		hud.cursor_state = 1
 	elif probe.hit:
@@ -326,6 +345,7 @@ func _update_play(delta: float) -> void:
 	if z != _zone:
 		if _zone != -1 and z > _zone:
 			hud.show_zone(Zones.LIST[z].name, Zones.LIST[z].sub)
+			_say_once("zone_%d" % z)
 		elif _zone == -1 and run_time < 1.0:
 			hud.show_zone(Zones.LIST[z].name, Zones.LIST[z].sub)
 		_zone = z
@@ -350,6 +370,7 @@ func _update_play(delta: float) -> void:
 
 	_track_falls(delta)
 	_update_audio(delta)
+	_update_voice(delta, h, z)
 
 	# summit
 	if not _summit_reached and not _autotest and p.y < Zones.SUMMIT_Y - 4.0 and p.x > 610.0 and p.x < 1070.0 and player.grounded:
@@ -379,6 +400,11 @@ func _track_falls(delta: float) -> void:
 			falls += 1
 			fallen_m += drop / Zones.PX_PER_M
 			hud.show_fall(drop / Zones.PX_PER_M)
+			if drop / Zones.PX_PER_M > 70.0:
+				voice.event("fall_big")
+				_recover_to = maxf(_recover_to, Zones.height_m(_last_stable_y))
+			else:
+				voice.event("fall_small")
 		_last_stable_y = p.y
 	# whistle as a long fall picks up speed
 	var fast := v.y > 900.0 and player.hook_state != Player.Hook.ATTACHED
@@ -406,6 +432,7 @@ func _update_audio(_delta: float) -> void:
 			wind = maxf(wind, 0.5 + absf(wz.gust) * 0.6)
 	Sfx.set_loop("wind", wind)
 	Sfx.set_loop("machine", lerpf(0.75, 0.25, h01))
+	Sfx.set_loop("scrape", clampf(player.brake_slip / 500.0, 0.0, 1.0), 0.8 + clampf(player.brake_slip / 1500.0, 0.0, 0.5))
 	_update_music(p.y, 1.0)
 
 
@@ -431,13 +458,22 @@ func _on_impact(strength: float, pos: Vector2, normal: Vector2) -> void:
 	fx.dust_burst(pos, Color(0.45, 0.4, 0.36), int(6 + k * 26), normal)
 	if k > 0.6:
 		fx.sparks(pos, normal, Color(1.0, 0.6, 0.3), 10)
+	if k > 0.55 and player.hook_state != Player.Hook.ATTACHED:
+		voice.event("impact")
 
 
 func _on_hook_attached(pos: Vector2) -> void:
+	if player.anchor_brake:
+		Sfx.play_at("clank_small", pos, -4.0, 0.6)
+		fx.sparks(pos, (player.global_position - pos).normalized(), Color(1.0, 0.7, 0.35), 8)
+		fx.dust_burst(pos, Color(0.4, 0.38, 0.36), 6, (player.global_position - pos).normalized())
+		_say_once("first_brake")
+		return
 	Sfx.play_at("attach", pos, -1.0)
 	fx.sparks(pos, (player.global_position - pos).normalized(), Color(0.7, 0.95, 1.0), 12)
 	rope_view.flash()
 	cam.add_trauma(0.07)
+	_say_once("first_steel")
 
 
 func _on_hook_missed(pos: Vector2) -> void:
@@ -445,6 +481,60 @@ func _on_hook_missed(pos: Vector2) -> void:
 	if probe_hit:
 		Sfx.play_at("miss", pos, -6.0)
 		fx.sparks(pos, (player.global_position - pos).normalized(), Color(1.0, 0.5, 0.3), 5)
+	_miss_times.append(run_time)
+	while _miss_times.size() > 0 and run_time - _miss_times[0] > 8.0:
+		_miss_times.pop_front()
+	if _miss_times.size() >= 3:
+		_miss_times.clear()
+		voice.event("miss")
+
+
+func _on_picked_up(c) -> void:
+	_pickup_t = run_time
+	voice.event("pickup_heavy" if c.load_mass > 2.0 else "pickup")
+
+
+func _on_brake_ripped(pos: Vector2) -> void:
+	Sfx.play_at("miss", pos, -4.0, 0.7)
+	fx.sparks(pos, (player.global_position - pos).normalized(), Color(1.0, 0.7, 0.35), 10)
+	fx.dust_burst(pos, Color(0.4, 0.38, 0.36), 10, Vector2.RIGHT if pos.x < 800.0 else Vector2.LEFT)
+	voice.event("brake_rip")
+
+
+## ---------------------------------------------------------------- inner monologue
+
+func _new_run_voice() -> void:
+	voice.reset()
+	_said.clear()
+	_miss_times.clear()
+	_run_start_best = best_m
+	_recover_to = 0.0
+
+
+func _say_once(key: String) -> void:
+	if _said.has(key) or _autotest:
+		return
+	_said[key] = true
+	voice.event(key)
+
+
+func _update_voice(delta: float, h: float, z: int) -> void:
+	if _autotest:
+		return
+	voice.tick(delta, z, player)
+	if _recover_to > 0.0 and h >= _recover_to:
+		_recover_to = 0.0
+		voice.event("recover")
+	if _run_start_best > 30.0 and h > _run_start_best + 2.0:
+		_say_once("new_best")
+	if h > Zones.height_m(Zones.SUMMIT_Y) - 40.0:
+		_say_once("summit")
+	# sparks while a stone hook skids
+	_spark_t -= delta
+	if player.brake_slip > 60.0 and _spark_t <= 0.0:
+		_spark_t = 0.05
+		fx.sparks(player.anchor_world, (player.global_position - player.anchor_world).normalized(), Color(1.0, 0.65, 0.3), 3)
+		cam.add_trauma(0.03)
 
 
 ## ---------------------------------------------------------------- persistence
@@ -571,6 +661,30 @@ func _selftest() -> void:
 		await get_tree().physics_frame
 		min_y = minf(min_y, player.global_position.y)
 	print("[selftest] vent: lowest y reached %.1f (start -2580)" % min_y)
+	# stone wall brake: falling fast beside the outer wall, hook the wall
+	player.teleport(Vector2(140, -3300), Vector2(0, 1100))
+	player.aim_world = Vector2(40, -3520)
+	Input.action_press("grapple")
+	await get_tree().create_timer(0.25).timeout
+	print("[selftest] brake: attached=%s brake=%s rope=%.0f" % [player.hook_state == Player.Hook.ATTACHED, player.anchor_brake, player.rope_len])
+	var y0 := player.global_position.y
+	for i in 6:
+		await get_tree().create_timer(0.25).timeout
+		print("   t=%.2f rope=%.0f v=%.0f slip=%.0f att=%s" % [0.25 * (i + 1), player.rope_len, player.linear_velocity.length(), player.brake_slip, player.hook_state == Player.Hook.ATTACHED])
+	print("[selftest] brake: dropped %.0f px in 1.5 s, speed %.0f, still attached=%s (free fall would be ~2700 px)" % [
+		player.global_position.y - y0, player.linear_velocity.length(), player.hook_state == Player.Hook.ATTACHED])
+	Input.action_press("reel_in")
+	var y1 := player.global_position.y
+	await get_tree().create_timer(1.0).timeout
+	Input.action_release("reel_in")
+	print("[selftest] brake: reel-in moved %.0f px (should be ~0)" % (y1 - player.global_position.y))
+	Input.action_release("grapple")
+	# aim assist: aim a little beside a shaft bolt
+	player.teleport(Vector2(760, -8000))
+	player.aim_world = Vector2(760 + 30, -8260)
+	await get_tree().physics_frame
+	var pr := player.probe_aim()
+	print("[selftest] assist: valid=%s assisted=%s point=%s" % [pr.valid, pr.assisted, pr.point])
 	print("[selftest] done")
 	get_tree().quit()
 
@@ -632,6 +746,12 @@ func _screenshots() -> void:
 		cursor = Vector2(700, 200)
 		await get_tree().create_timer(1.2).timeout
 		player.teleport(spots[i])
+		if i == 6:
+			voice._say("Just stone and bolts. Small bolts.")
+			voice._shown = 99.0
+			voice._alpha = 1.0
+		await get_tree().process_frame
+		voice._push(player)
 		await get_tree().process_frame
 		var img := get_viewport().get_texture().get_image()
 		img.save_png("user://shot_%d.png" % i)
