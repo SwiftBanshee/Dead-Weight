@@ -9,6 +9,7 @@ var interval_min := 3.0
 var interval_max := 5.5
 var spread := 60.0
 var fall_limit := 2600.0
+var molten := false
 var _timer := 0.0
 var _warned := false
 var _dust: CPUParticles2D
@@ -38,7 +39,7 @@ func _ready() -> void:
 	_dust.initial_velocity_max = 40.0
 	_dust.scale_amount_min = 1.0
 	_dust.scale_amount_max = 2.5
-	_dust.color = Color(0.55, 0.48, 0.4, 0.8)
+	_dust.color = Color(1.0, 0.55, 0.15, 0.9) if molten else Color(0.55, 0.48, 0.4, 0.8)
 	_dust.emitting = false
 	FX.soften(_dust)
 	add_child(_dust)
@@ -62,6 +63,7 @@ func _spawn() -> void:
 	d.position = global_position + Vector2(_rng.randf_range(-spread * 0.4, spread * 0.4), 10)
 	d.fall_limit = global_position.y + fall_limit
 	d.chunk_seed = _rng.randi()
+	d.molten = molten
 	get_parent().add_child(d)
 	d.linear_velocity = Vector2(_rng.randf_range(-30, 30), 60)
 	d.angular_velocity = _rng.randf_range(-4, 4)

@@ -496,8 +496,13 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 		var load_k := BASE_MASS / m
 		var accel := WALK_ACCEL * (0.12 if slippery else 1.0)
 		var target := input_x * WALK_SPEED * load_k
+		var belt := 0.0
+		if ground_body is Node and (ground_body as Node).has_meta("conveyor"):
+			belt = float((ground_body as Node).get_meta("conveyor"))
 		if input_x != 0.0:
-			v.x = move_toward(v.x, target, accel * dt)
+			v.x = move_toward(v.x, target + belt, accel * dt)
+		elif belt != 0.0:
+			v.x = move_toward(v.x, belt, accel * dt)
 	else:
 		v.x += input_x * AIR_CONTROL * dt
 

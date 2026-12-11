@@ -42,7 +42,7 @@ var _cine_id := 0
 var _cine_skip := false
 var _cine_on := false
 const W_ROOF := 1600.0
-const LAYOUT_VERSION := 2      # bump whenever the level layout changes, so old saved climbs aren't resumed
+const LAYOUT_VERSION := 3      # bump whenever the level layout changes, so old saved climbs aren't resumed
 const ENDING_LINES := [
 	"Air. Actual air.",
 	"Fourteen hundred metres of rust, and the sky was right here the whole time.",
@@ -740,12 +740,12 @@ func _update_voice(delta: float, h: float, z: int) -> void:
 		_say_once("summit")
 	if _smoke_warned:
 		_say_once("smoke")
-	# standing under a shut gate with nothing to put on its load cell
-	for g in get_tree().get_nodes_in_group("load_gate"):
-		if not g.is_open and player.global_position.distance_to(g.plate.get_center()) < 380.0 and player.carried == null:
+	# standing at the cargo lift with nothing in its basket
+	for l in get_tree().get_nodes_in_group("lift"):
+		if l.key and player.global_position.distance_to(l.platform.global_position) < 380.0 and l.s < 5.0 and player.carried == null:
 			var near_load := false
 			for c in get_tree().get_nodes_in_group("crate"):
-				if c.global_position.distance_to(g.plate.get_center()) < 700.0:
+				if c.global_position.distance_to(l.platform.global_position) < 700.0:
 					near_load = true
 			_say_once("gate_nocrate" if not near_load else "gate")
 	# sparks while a stone hook skids
@@ -853,7 +853,7 @@ func _selftest() -> void:
 	await get_tree().create_timer(2.0).timeout
 	print("[selftest] after release pos=%s grounded=%s" % [player.global_position, player.grounded])
 	# crate pickup / throw
-	player.teleport(Vector2(1100, -20))
+	player.teleport(Vector2(200, -20))
 	await get_tree().create_timer(0.5).timeout
 	var got := player.try_pickup()
 	print("[selftest] pickup=%s mass=%.1f" % [got, player.total_mass()])
@@ -865,42 +865,39 @@ func _selftest() -> void:
 	player.teleport(Vector2(1355, -30))
 	await get_tree().create_timer(0.5).timeout
 	for c in get_tree().get_nodes_in_group("crate"):
-		if c.home.x > 1000 and c.home.y > -100:
+		if c.home.x > 600 and c.home.y > -100:
 			c.respawn_home()
 			await get_tree().physics_frame
 			c.release(Vector2(1195, -30), Vector2.ZERO, null)
 	await get_tree().create_timer(4.0).timeout
 	print("[selftest] lift: player y=%.1f (rises toward -620 if lift works)" % player.global_position.y)
-	# load-cell gate: the worker alone does not open it; a crate on the plate does
-	var gate0: LoadGate = get_tree().get_nodes_in_group("load_gate")[0]
-	player.teleport(gate0.plate.get_center() + Vector2(0, -14))
+	# the cargo lift: the worker alone stays down; a crate in the basket carries them up
+	var key_lift = null
+	for l in get_tree().get_nodes_in_group("lift"):
+		if l.key:
+			key_lift = l
+	player.teleport(key_lift.platform.global_position + Vector2(55, -14))
 	await get_tree().create_timer(1.0).timeout
-	print("[selftest] gate: worker on plate open=%s (should be false)" % gate0.is_open)
-	player.teleport(gate0.plate.get_center() + Vector2(150, -14))
-	var crate0 = null
+	print("[selftest] cargo lift: worker alone rise=%.0f (should be 0)" % key_lift.s)
 	for c in get_tree().get_nodes_in_group("crate"):
-		if c.home.x < 400 and absf(c.home.y + 2260.0) < 40.0:
-			crate0 = c
-	crate0.release(gate0.plate.get_center() + Vector2(0, -20), Vector2.ZERO, null)
-	await get_tree().create_timer(2.0).timeout
-	print("[selftest] gate: crate on plate open=%s k=%.2f (should be true, 1.00)" % [gate0.is_open, gate0.open_k])
-	crate0.respawn_home()
-	await get_tree().create_timer(1.5).timeout
-	print("[selftest] gate: crate gone open=%s" % gate0.is_open)
+		if absf(c.home.y + 5262.0) < 40.0:
+			c.release(key_lift.basket.global_position + Vector2(45, 10), Vector2.ZERO, null)
+	await get_tree().create_timer(6.0).timeout
+	print("[selftest] cargo lift: with crate rise=%.0f of %.0f, worker y=%.0f" % [key_lift.s, key_lift.travel, player.global_position.y])
 	# a sideways vent shoves the worker
-	player.teleport(Vector2(1400, -3150))
+	player.teleport(Vector2(1400, -6150))
 	var x0 := player.global_position.x
 	for i in 300:
 		await get_tree().physics_frame
-		player.teleport(Vector2(player.global_position.x, -3150), Vector2(player.linear_velocity.x, 0))   # hold it in the jet's height
+		player.teleport(Vector2(player.global_position.x, -6150), Vector2(player.linear_velocity.x, 0))   # hold it in the jet's height
 	print("[selftest] side vent: moved %.0f px left over 2.5 s" % (x0 - player.global_position.x))
 	# vent test
-	player.teleport(Vector2(1195, -2580))
+	player.teleport(Vector2(1195, -5580))
 	var min_y := player.global_position.y
 	for i in 400:
 		await get_tree().physics_frame
 		min_y = minf(min_y, player.global_position.y)
-	print("[selftest] vent: lowest y reached %.1f (start -2580)" % min_y)
+	print("[selftest] vent: lowest y reached %.1f (start -5580)" % min_y)
 	# stone wall brake: falling fast beside the outer wall, hook the wall
 	player.teleport(Vector2(140, -3300), Vector2(0, 1100))
 	player.aim_world = Vector2(40, -3520)
@@ -920,8 +917,8 @@ func _selftest() -> void:
 	print("[selftest] brake: reel-in moved %.0f px (should be ~0)" % (y1 - player.global_position.y))
 	Input.action_release("grapple")
 	# aim assist: aim a little beside a shaft bolt
-	player.teleport(Vector2(760, -8000))
-	player.aim_world = Vector2(760 + 30, -8260)
+	player.teleport(Vector2(800, -8900))
+	player.aim_world = Vector2(800 + 30, -9140)
 	await get_tree().physics_frame
 	var pr := player.probe_aim()
 	print("[selftest] assist: valid=%s assisted=%s point=%s" % [pr.valid, pr.assisted, pr.point])
@@ -947,12 +944,12 @@ func _routecheck() -> void:
 	print("[route] stuck stands: %d" % res.stuck.size())
 	for k in spots:
 		print("[route]   stuck near %s" % spots[k])
-	# each load-cell gate must really block the way while it is shut
-	for gi in level.gate_rects.size():
+	# each cargo lift the route needs must really be needed: without it, no way up
+	for ki in level.key_holds.size():
 		var rc2 := RouteCheck.new(level, space)
-		rc2.closed_gates = [level.gate_rects[gi]]
+		rc2.skip_holds = [level.key_holds[ki]]
 		var r2 := rc2.run(level.start_pos + Vector2(0, -2), Zones.SUMMIT_Y - 8.0)
-		print("[route] gate %d shut: ok=%s best=%s  (should be false, stopping under y=%.0f)" % [gi, r2.ok, r2.best_p, level.gate_rects[gi].position.y])
+		print("[route] without cargo lift %d: ok=%s best=%s  (should be false, stopping near y=%.0f)" % [ki, r2.ok, r2.best_p, level.key_holds[ki].end.y])
 	get_tree().quit()
 
 
@@ -999,8 +996,9 @@ func _screenshots() -> void:
 	state = State.PLAYING
 	player.controls_enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	var spots := [Vector2(330, -20), Vector2(900, -1000), Vector2(900, -2600), Vector2(700, -3300),
-		Vector2(1440, -5010), Vector2(1000, -6150), Vector2(800, -8500), Vector2(1330, -11060), Vector2(840, -13230), Vector2(700, -15000), Vector2(900, -18300), Vector2(840, -19430), Vector2(830, -20420), Vector2(840, -23030)]
+	var spots := [Vector2(330, -20), Vector2(900, -1035), Vector2(900, -2712), Vector2(700, -3815),
+		Vector2(830, -5815), Vector2(1480, -8580), Vector2(900, -9375), Vector2(1300, -12575), Vector2(800, -15115),
+		Vector2(1350, -18165), Vector2(1300, -21010), Vector2(840, -25410), Vector2(830, -26415), Vector2(840, Zones.SUMMIT_Y - 30.0)]
 	for i in spots.size():
 		player.teleport(spots[i])
 		cam.snap_to(spots[i] + Vector2(0, -70))
@@ -1012,7 +1010,7 @@ func _screenshots() -> void:
 			voice._shown = 99.0
 			voice._alpha = 1.0
 		await get_tree().process_frame
-		if i == 9:
+		if i == 10:
 			overlay.smoke = 0.95
 		voice._push(player)
 		await get_tree().process_frame

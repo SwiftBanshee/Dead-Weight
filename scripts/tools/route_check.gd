@@ -24,6 +24,7 @@ var _grid_a := {}
 var _ray := PhysicsRayQueryParameters2D.new()
 var _shape_q := PhysicsShapeQueryParameters2D.new()
 var closed_gates: Array[Rect2] = []
+var skip_holds: Array[Rect2] = []   # moving holds to leave out (e.g. a lift you have no crate for)
 var crumble_stand := {}      # stand index -> true when it is on a crumbling plank
 var stand_plat := {}         # stand index -> index of its platform in level.stand_tops
 
@@ -129,6 +130,8 @@ func _build() -> void:
 		for p in pts:
 			_add(_grid_a, anchors, p)
 	for r in level.dynamic_holds:
+		if r in skip_holds:
+			continue
 		var y := r.position.y
 		while y <= r.end.y:
 			var x2 := r.position.x

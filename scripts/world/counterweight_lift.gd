@@ -6,7 +6,8 @@ extends Node2D
 ## a drum (3 x 2 = 6) will. Carrying the drum yourself makes the platform heavier still.
 
 var ratio := 2.0
-const PLATFORM_MASS := 1.0
+var platform_mass := 1.0     # the platform's own dead weight
+var power := 1.0             # how hard the gearing drives it (a bigger lift climbs faster)
 
 var plat_rect := Rect2()      # resting (bottom) rect of platform
 var basket_rect := Rect2()    # resting (top) rect of basket interior footprint
@@ -18,6 +19,8 @@ var platform: AnimatableBody2D
 var basket: AnimatableBody2D
 var pulley := Vector2.ZERO
 var _moving_snd := 0.0
+var key := false
+var basket_area := Rect2()             # the route needs this one: its basket wants a crate carried from below
 
 
 func setup(p_rect: Rect2, b_rect: Rect2, rise: float, b_drop: float, gear_ratio := 2.0) -> CounterweightLift:
@@ -30,6 +33,7 @@ func setup(p_rect: Rect2, b_rect: Rect2, rise: float, b_drop: float, gear_ratio 
 
 
 func _ready() -> void:
+	add_to_group("lift")
 	material = FX.surface_material()
 	platform = _make_body([Rect2(Vector2.ZERO, plat_rect.size)], true, plat_rect.position)
 	var w := basket_rect.size.x
@@ -67,16 +71,18 @@ func _mass_in(area: Rect2) -> float:
 	for c in get_tree().get_nodes_in_group("crate"):
 		if not c.carried and area.has_point(c.global_position):
 			m += c.load_mass
+			c.pin_to_plate()      # a crate doing a job is never sent back to its rack
 	return m
 
 
 func _physics_process(delta: float) -> void:
 	var pr := Rect2(platform.global_position + Vector2(-4, -26), Vector2(plat_rect.size.x + 8, 28))
+	basket_area = Rect2(basket.global_position + Vector2(0, -20), Vector2(basket_rect.size.x, basket_rect.size.y + 20))
 	var br := Rect2(basket.global_position + Vector2(0, -20), Vector2(basket_rect.size.x, basket_rect.size.y + 20))
-	var m_platform := _mass_in(pr) + PLATFORM_MASS
+	var m_platform := _mass_in(pr) + platform_mass
 	var m_basket := _mass_in(br) * ratio
 	var drive := m_basket - m_platform
-	var accel := clampf(drive, -3.0, 3.0) * 110.0
+	var accel := clampf(drive, -3.0, 3.0) * 110.0 * power
 	if absf(drive) < 0.05:
 		accel = -s_vel * 4.0
 	s_vel += accel * delta

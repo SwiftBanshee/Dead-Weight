@@ -4,6 +4,7 @@ extends RigidBody2D
 
 var fall_limit := 0.0
 var chunk_seed := 0
+var molten := false
 var _poly := PackedVector2Array()
 var _life := 12.0
 var _last_hit := 0.0
@@ -48,7 +49,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _draw() -> void:
-	draw_colored_polygon(_poly, Color(0.22, 0.13, 0.09))
+	if molten:
+		draw_circle(Vector2.ZERO, 26.0, Color(1.0, 0.45, 0.1, 0.12))
+	draw_colored_polygon(_poly, Color(0.95, 0.45, 0.1) if molten else Color(0.22, 0.13, 0.09))
 	var loop := _poly.duplicate()
 	loop.append(_poly[0])
 	draw_polyline(loop, Color(0.4, 0.26, 0.16), 1.2, true)

@@ -13,6 +13,7 @@ var on_time := 1.8
 var off_time := 2.4
 var phase := 0.0
 var dir := Vector2.UP
+var boiler := false          # white steam + a pressure gauge that fills before each blast
 var _t := 0.0
 var blasting := false
 var warning := false
@@ -61,8 +62,12 @@ func _ready() -> void:
 	_steam.scale_amount_min = 3.0
 	_steam.scale_amount_max = 9.0
 	var g := Gradient.new()
-	g.set_color(0, Color(1.0, 0.55, 0.2, 0.55))
-	g.set_color(1, Color(0.6, 0.5, 0.45, 0.0))
+	if boiler:
+		g.set_color(0, Color(0.95, 0.95, 1.0, 0.6))
+		g.set_color(1, Color(0.8, 0.82, 0.86, 0.0))
+	else:
+		g.set_color(0, Color(1.0, 0.55, 0.2, 0.55))
+		g.set_color(1, Color(0.6, 0.5, 0.45, 0.0))
 	_steam.color_ramp = g
 	_steam.emitting = false
 	FX.soften(_steam)
@@ -130,6 +135,24 @@ func _draw() -> void:
 			draw_rect(Rect2(-w * 0.5 + wob, -height * (k + 0.1), w, height * 0.1), Color(1.0, 0.5, 0.15, a))
 	elif warning:
 		draw_rect(Rect2(-w * 0.5, -30, w, 24), Color(1.0, 0.4, 0.1, 0.08 + 0.06 * sin(_t * 40.0)))
+	if boiler:
+		_draw_gauge()
 	# danger chevrons on the sides
 	for side in [-1.0, 1.0]:
 		draw_line(Vector2(side * w * 0.5, -10), Vector2(side * (w * 0.5 + 10.0), 0), Color(0.85, 0.6, 0.1, 0.7), 3.0)
+
+
+## Pressure dial beside the nozzle: the needle climbs while the valve is shut and hits red
+## just as it blows. Read it and time your move.
+func _draw_gauge() -> void:
+	var c := Vector2(width * 0.5 + 22.0, -14.0)
+	var k := 1.0 if blasting else clampf((_t - on_time) / off_time, 0.0, 1.0)
+	draw_circle(c, 13.0, Color(0.15, 0.14, 0.13))
+	draw_circle(c, 11.0, Color(0.85, 0.82, 0.72))
+	draw_arc(c, 9.0, PI * 0.75 + PI * 1.5 * 0.75, PI * 2.25, 8, Color(0.9, 0.2, 0.1), 3.0)
+	var ang := PI * 0.75 + PI * 1.5 * k
+	draw_line(c, c + Vector2.from_angle(ang) * 9.0, Color(0.1, 0.1, 0.1), 2.0, true)
+	draw_circle(c, 2.0, Color(0.1, 0.1, 0.1))
+	if k > 0.8 and not blasting and fmod(_t * 8.0, 1.0) < 0.5:
+		draw_circle(c, 15.0, Color(1.0, 0.2, 0.1, 0.25))
+	draw_line(c + Vector2(-13, 0), Vector2(width * 0.5, -4), Color(0.2, 0.18, 0.16), 3.0)

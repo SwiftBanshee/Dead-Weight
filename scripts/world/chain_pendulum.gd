@@ -1,7 +1,8 @@
 class_name ChainPendulum
 extends AnimatableBody2D
-## Giant hanging chain with a counterweight hook, driven by the machine in a steady swing.
-## A hazard, not a hold: it swings through the climb and knocks you off your line.
+## Giant hanging chain with a steel lock at the end, driven by the machine in a steady swing.
+## The chain itself can't be hooked (the links are too thin to catch); the lock can, and it
+## carries you through its arc. Its swing will also knock you off your line.
 
 var length := 300.0
 var amplitude := 0.55
@@ -26,13 +27,7 @@ func _ready() -> void:
 	sync_to_physics = true
 	collision_layer = 1
 	collision_mask = 0
-	set_meta("grapple", false)
-	var link := CollisionShape2D.new()
-	var rs := RectangleShape2D.new()
-	rs.size = Vector2(8, length - 20.0)
-	link.shape = rs
-	link.position = Vector2(0, (length - 20.0) * 0.5 + 10.0)
-	add_child(link)
+	set_meta("grapple", true)     # only the lock has a collider, so only the lock takes the hook
 	var weight := CollisionShape2D.new()
 	var ws := RectangleShape2D.new()
 	ws.size = Vector2(34, 26)
@@ -68,10 +63,11 @@ func _draw() -> void:
 		i += 1
 
 	# weight + hook
+	# the lock: a heavy steel padlock (the hold)
 	var w := Rect2(Vector2(-17, length - 7.0), Vector2(34, 26))
-	draw_rect(w, Color(0.34, 0.15, 0.1))
-	for k in 4:
-		var x0 := w.position.x + 2.0 + k * 9.0
-		draw_line(Vector2(x0, w.end.y - 2.0), Vector2(x0 + 6.0, w.position.y + 2.0), Color(0.95, 0.7, 0.1, 0.85), 3.0)
-	draw_rect(w, Color(1.0, 0.42, 0.2, 0.7), false, 1.2)
-	draw_arc(Vector2(0, length + 26.0), 8.0, 0.0, PI * 1.1, 12, Color(0.5, 0.55, 0.6), 3.0, true)
+	draw_arc(Vector2(0, length - 7.0), 10.0, PI, TAU, 12, Color(0.45, 0.5, 0.55), 4.0, true)
+	draw_rect(w, Color(0.26, 0.31, 0.36))
+	draw_rect(Rect2(w.position, Vector2(34, 4)), Color(0.47, 0.56, 0.63))
+	draw_circle(w.get_center() + Vector2(0, 1), 4.0, Color(0.1, 0.1, 0.12))
+	draw_line(w.get_center() + Vector2(0, 2), w.get_center() + Vector2(0, 9), Color(0.1, 0.1, 0.12), 2.5)
+	draw_rect(w, Color(0.55, 0.92, 1.0, 0.8), false, 1.2)
