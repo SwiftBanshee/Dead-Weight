@@ -294,7 +294,7 @@ func _warehouse() -> void:
 	lamp(Vector2(860, -620), Color(0.6, 0.85, 1.0), 170.0)
 
 	# lesson 3: a slow belt along the mezzanine
-	rust(960, -800, W - WALL, 30)
+	rust(950, -800, W - WALL, 30)           # butts right up to the shelf: no seam to catch a foot           # butts right up to the shelf: no seam to catch a foot
 	belt(1000, 1250, -800, 45)
 	d.sign_text(Vector2(990, -880), "BELTS CARRY YOU. WALK AGAINST ONE TO HOLD STILL.", 14, tip)
 	crate(Vector2(1040, -830))
@@ -308,14 +308,16 @@ func _warehouse() -> void:
 	lamp(Vector2(1380, -900), Color(1.0, 0.7, 0.35), 170.0, 0.1)
 
 	# lesson 5: the crane carries you across
-	trolley(Vector2(1200, -1650), Vector2(500, -1650), 90, 8.0)
-	d.sign_text(Vector2(1110, -1480), "HOOK THE CRANE. RIDE IT. LET GO OVER THE NEXT RACK.", 14, tip)
+	trolley(Vector2(1330, -1610), Vector2(480, -1610), 110, 9.0)
+	d.sign_text(Vector2(1110, -1480), "HOOK THE CRANE AS IT PASSES. RIDE IT ACROSS.", 14, tip)
+	d.sign_text(Vector2(1110, -1456), "FROM THE FAR END, HOOK THE NEXT RACK.", 14, tip)
 	lamp(Vector2(850, -1580), Color(0.6, 0.85, 1.0), 170.0)
 
 	# lesson 6: reel up the last rack, swing out to the assembly line
-	rack(200, 400, -1700, -2300)
-	steel(300, -1900, 200)
-	steel(300, -2150, 200)
+	rack(200, 400, -1500, -2300)
+	steel(300, -1720, 200)
+	steel(300, -1950, 200)
+	steel(300, -2180, 200)
 	steel(650, -2350, 150)
 	steel(950, -2420, 140)
 	steel(1380, -2500, 120)
@@ -355,7 +357,7 @@ func _assembly() -> void:
 	crate(Vector2(1000, -3830))
 	press(850, -4090, 210)
 	press(650, -4090, 210, 0.5)
-	rust(WALL, -3800, 390, 40)
+	rust(WALL, -3800, 400, 40)              # flush with the belt end
 	lift(Rect2(240, -3814, 110, 14), Rect2(80, -3840, 90, 56), 700.0, 2.5)
 	rust(WALL, -4512, 232, 40)              # landing
 	d.sign_text(Vector2(80, -3900), "LOAD BASKET", 16, Color(0.9, 0.7, 0.3, 0.55))

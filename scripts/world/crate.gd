@@ -30,7 +30,7 @@ func _ready() -> void:
 	material = FX.surface_material()
 	add_to_group("crate")
 	collision_layer = 4
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2 | 4 | 16
 	mass = load_mass
 	can_sleep = true
 	contact_monitor = true
@@ -62,7 +62,7 @@ func set_carried(on: bool, carrier: Node) -> void:
 		Sfx.play_at("pickup", global_position, -4.0)
 	else:
 		collision_layer = 4
-		collision_mask = 1 | 2 | 4
+		collision_mask = 1 | 2 | 4 | 16
 
 
 func release(pos: Vector2, vel: Vector2, carrier: Node) -> void:

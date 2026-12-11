@@ -39,6 +39,7 @@ func _ready() -> void:
 	var w := basket_rect.size.x
 	var h := basket_rect.size.y
 	basket = _make_body([Rect2(0, h - 6, w, 6), Rect2(0, 0, 5, h), Rect2(w - 5, 0, 5, h)], false, basket_rect.position)
+	basket.collision_layer = 16     # only crates hit the basket: the worker can never get trapped in it
 	pulley = Vector2((plat_rect.get_center().x + basket_rect.get_center().x) * 0.5, plat_rect.position.y - travel - 120.0)
 
 
@@ -63,10 +64,10 @@ func _make_body(rects: Array, grapple: bool, pos: Vector2) -> AnimatableBody2D:
 	return body
 
 
-func _mass_in(area: Rect2) -> float:
+func _mass_in(area: Rect2, count_player := true) -> float:
 	var m := 0.0
 	for p in get_tree().get_nodes_in_group("player"):
-		if area.has_point(p.global_position):
+		if count_player and area.has_point(p.global_position):
 			m += p.total_mass()
 	for c in get_tree().get_nodes_in_group("crate"):
 		if not c.carried and area.has_point(c.global_position):
@@ -80,7 +81,7 @@ func _physics_process(delta: float) -> void:
 	basket_area = Rect2(basket.global_position + Vector2(0, -20), Vector2(basket_rect.size.x, basket_rect.size.y + 20))
 	var br := Rect2(basket.global_position + Vector2(0, -20), Vector2(basket_rect.size.x, basket_rect.size.y + 20))
 	var m_platform := _mass_in(pr) + platform_mass
-	var m_basket := _mass_in(br) * ratio
+	var m_basket := _mass_in(br, false) * ratio
 	var drive := m_basket - m_platform
 	var accel := clampf(drive, -3.0, 3.0) * 110.0 * power
 	if absf(drive) < 0.05:

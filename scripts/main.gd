@@ -916,6 +916,28 @@ func _selftest() -> void:
 	Input.action_release("reel_in")
 	print("[selftest] brake: reel-in moved %.0f px (should be ~0)" % (y1 - player.global_position.y))
 	Input.action_release("grapple")
+	# warehouse crane: stand on the lift landing and hook it as it passes
+	var crane: Mover = null
+	for n in level.get_children():
+		if n is Mover and absf((n as Mover).a.y + 1610.0) < 1.0:
+			crane = n
+	for tries in 3:
+		player.teleport(Vector2(1180, -1430))
+		var waited := 0.0
+		while crane.global_position.distance_to(player.global_position) > 300.0 and waited < 10.0:
+			await get_tree().physics_frame
+			waited += 1.0 / 60.0
+		player.aim_world = crane.global_position
+		print("   crane at %s, player %s, probe %s" % [crane.global_position, player.global_position, player.probe_aim()])
+		Input.action_press("grapple")
+		await get_tree().create_timer(0.5).timeout
+		print("[selftest] crane: attached=%s body=%s" % [player.hook_state == Player.Hook.ATTACHED, player.anchor_body])
+		Input.action_release("grapple")
+		await get_tree().create_timer(2.0).timeout
+	# lift baskets never hold the worker: drop into the Assembly Line's first basket
+	player.teleport(Vector2(840, -2800))
+	await get_tree().create_timer(1.5).timeout
+	print("[selftest] basket: worker y=%.0f after dropping in (basket floor ~-2690; should fall through)" % player.global_position.y)
 	# aim assist: aim a little beside a shaft bolt
 	player.teleport(Vector2(800, -8900))
 	player.aim_world = Vector2(800 + 30, -9140)
@@ -944,6 +966,15 @@ func _routecheck() -> void:
 	print("[route] stuck stands: %d" % res.stuck.size())
 	for k in spots:
 		print("[route]   stuck near %s" % spots[k])
+	# every place the worker can come to rest (gaps, pits, bolt tops) must have a way on up
+	var t1 := Time.get_ticks_msec()
+	var pk := rc.pockets()
+	print("[route] resting-place traps: %d  (%d ms)" % [pk.size(), Time.get_ticks_msec() - t1])
+	for q: Vector2 in pk:
+		print("[route]   trap at %s" % q)
+	print("[route] wedge spots (ball jams in a gap): %d" % rc.wedges.size())
+	for q: Vector2 in rc.wedges:
+		print("[route]   wedge at %s" % q)
 	# each cargo lift the route needs must really be needed: without it, no way up
 	for ki in level.key_holds.size():
 		var rc2 := RouteCheck.new(level, space)

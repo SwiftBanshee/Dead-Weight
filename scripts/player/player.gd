@@ -446,8 +446,12 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 	grounded = false
 	ground_body = null
 	var hit_normal := Vector2.ZERO
+	var lip := 0.0          # a low edge in front of the feet (sign = which side it is on)
 	for i in state.get_contact_count():
 		var n := state.get_contact_local_normal(i)
+		var cp := state.get_contact_local_position(i)
+		if cp.y - p.y > 3.0 and absf(n.x) > 0.2:
+			lip = -signf(n.x)
 		if n.y < -0.55:
 			grounded = true
 			ground_normal = n
@@ -501,6 +505,9 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 			belt = float((ground_body as Node).get_meta("conveyor"))
 		if input_x != 0.0:
 			v.x = move_toward(v.x, target + belt, accel * dt)
+			# step over a low lip or out of a seam: walking never jams on a small edge
+			if lip != 0.0 and signf(input_x) == lip:
+				v.y = minf(v.y, -75.0)
 		elif belt != 0.0:
 			v.x = move_toward(v.x, belt, accel * dt)
 	else:

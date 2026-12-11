@@ -27,6 +27,8 @@ var closed_gates: Array[Rect2] = []
 var skip_holds: Array[Rect2] = []   # moving holds to leave out (e.g. a lift you have no crate for)
 var crumble_stand := {}      # stand index -> true when it is on a crumbling plank
 var stand_plat := {}         # stand index -> index of its platform in level.stand_tops
+var wedges: Array[Vector2] = []   # filled by pockets(): places a ball jams between two edges
+var _wedged := false
 
 
 func _init(lvl: Level, sp: PhysicsDirectSpaceState2D) -> void:
@@ -172,7 +174,7 @@ func run(start: Vector2, goal_y: float, full := false) -> Dictionary:
 
 ## Breadth-first search from stand `start_id` until a stand at or above goal_y.
 ## Ignores anything lower than max_y (so a local check can't count "fall to the floor").
-func _search(start_id: int, goal_y: float, max_y: float) -> Dictionary:
+func _search(start_id: int, goal_y: float, max_y: float, stuck_start := false) -> Dictionary:
 	var seen := {start_id: true}
 	var queue: Array[int] = [start_id]
 	var best_p := stands[start_id]
@@ -191,6 +193,9 @@ func _search(start_id: int, goal_y: float, max_y: float) -> Dictionary:
 				if not seen.has(i) and absf(stands[i].y - p.y) < 2.0 and stands[i].distance_to(p) < 40.0 and _los(p, stands[i]):
 					out.append(i)
 			for j in _near(_grid_a, p, ROPE):
+				# from a spot you can't walk out of, a hold level with your feet is no help
+				if stuck_start and id == start_id and anchors[j].y > p.y - 40.0:
+					continue
 				if not seen.has(-j - 1) and anchors[j].distance_to(p) <= ROPE and _los(p, anchors[j]):
 					out.append(-j - 1)
 			# a rotten plank gives way under you: you drop to whatever is below
@@ -224,6 +229,144 @@ func _search(start_id: int, goal_y: float, max_y: float) -> Dictionary:
 				seen[n] = true
 				queue.append(n)
 	return {"ok": false, "best_y": best_p.y, "best_p": best_p, "seen": seen}
+
+## Every place the worker (a 9 px ball) can come to rest: roll a ball off every edge and along
+## every top, let it settle (rolling off corners, dropping into gaps), and collect where it
+## stops. Any resting place that is not an ordinary standing spot (wedged in a gap, perched on
+## a bolt, at the bottom of a pit) gets its own local search: from there you must still be
+## able to get clearly higher. Returns the ones you can't: softlocks.
+func pockets() -> Array[Vector2]:
+	if stands.is_empty():
+		_build()
+	var ball := PhysicsShapeQueryParameters2D.new()
+	var c := CircleShape2D.new()
+	c.radius = 9.0
+	ball.shape = c
+	ball.collision_mask = 8
+	ball.margin = 0.5
+	var starts: Array[Rect2] = []
+	for r in level.stand_tops:
+		if not r in level.crumble_tops:
+			starts.append(r)
+	starts.append_array(level.static_holds)
+	var rests := {}
+	var out: Array[Vector2] = []
+	for r in starts:
+		var x := r.position.x - 16.0
+		while x <= r.end.x + 16.0:
+			var p := Vector2(x, r.position.y - 13.0)
+			x += 5.0
+			if p.y < level.TOP + 20.0:
+				continue
+			ball.transform = Transform2D(0.0, p)
+			ball.motion = Vector2.ZERO
+			if not space.intersect_shape(ball, 1).is_empty():
+				continue
+			var rest := _settle(ball, p)
+			if rest.x == INF:
+				continue
+			var k := Vector2i(roundi(rest.x / 3.0), roundi(rest.y / 3.0))
+			if rests.has(k):
+				continue
+			rests[k] = true
+			if _wedged and not _jammed(ball, rest):
+				_wedged = false
+			if _wedged:
+				# any seam a foot can drop into is reported, however shallow
+				wedges.append(rest)
+				continue
+			if _is_stand_spot(rest):
+				continue
+			_add(_grid_s, stands, rest)
+			var id := stands.size() - 1
+			stand_plat[id] = -1
+			var goal := rest.y - 160.0
+			if rest.y < level.TOP + 400.0:
+				goal = level.TOP - 8.0
+			if not _search(id, goal, rest.y + 700.0, true).ok:
+				out.append(rest)
+	return out
+
+
+## A ball that came to rest at an edge is only jammed if it can't roll out either way:
+## nudge it a few px to each side; if it then drops clear, it was just on a corner.
+func _jammed(ball: PhysicsShapeQueryParameters2D, p: Vector2) -> bool:
+	for dir in [-1.0, 1.0]:
+		var q := p + Vector2(0, -1.0)
+		ball.transform = Transform2D(0.0, q)
+		ball.motion = Vector2(dir * 4.0, 0)
+		var g := space.cast_motion(ball)
+		if g.is_empty() or g[0] < 0.9:
+			continue
+		q.x += dir * 4.0
+		ball.transform = Transform2D(0.0, q)
+		ball.motion = Vector2(0, 8)
+		var f := space.cast_motion(ball)
+		if not f.is_empty() and f[0] * 8.0 > 4.0:
+			return false
+	return true
+
+
+## How far a jammed ball sits below the nearest flat standing height around it.
+func _depth_below_flat(p: Vector2) -> float:
+	var best := INF
+	for i: int in _near(_grid_s, p, 40.0):
+		var s := stands[i]
+		if stand_plat.get(i, -1) >= 0 and absf(s.x - p.x) <= 40.0:
+			best = minf(best, absf(p.y - (s.y + 1.0)))
+	return best if best < INF else 99.0
+
+
+func _is_stand_spot(p: Vector2) -> bool:
+	for i: int in _near(_grid_s, p, 40.0):
+		var s := stands[i]
+		if stand_plat.get(i, -1) >= 0 and absf(s.y + 1.0 - p.y) < 0.6 and absf(s.x - p.x) <= 32.0:
+			return true
+	return false
+
+
+## Drop and roll a ball until it stops. INF when it falls more than 900 px (it lands
+## somewhere that gets its own scan) or never settles.
+func _settle(ball: PhysicsShapeQueryParameters2D, p: Vector2) -> Vector2:
+	var y0 := p.y
+	_wedged = false
+	var last_side := 0.0
+	for it in 300:
+		ball.transform = Transform2D(0.0, p)
+		ball.motion = Vector2(0, 30)
+		var f := space.cast_motion(ball)
+		if f.is_empty():
+			return Vector2(INF, INF)
+		p.y += 30.0 * f[0]
+		if p.y - y0 > 900.0:
+			return Vector2(INF, INF)
+		if f[0] >= 1.0:
+			continue
+		# touching something below: flat ground, or a corner it rolls off?
+		ball.transform = Transform2D(0.0, p + Vector2(0, 0.6))
+		ball.motion = Vector2.ZERO
+		var info := space.get_rest_info(ball)
+		if info.is_empty():
+			p.y += 0.5
+			continue
+		var n: Vector2 = info.normal
+		if absf(n.x) < 0.05:
+			return p                   # resting on flat ground
+		var side := signf(n.x)         # the surface normal points the way it rolls
+		# roll away from the corner; rocking back and forth between two edges = jammed
+		if last_side != 0.0 and side != last_side:
+			_wedged = true
+			return p
+		last_side = side
+		ball.transform = Transform2D(0.0, p + Vector2(0, -1.0))   # off the contact, so it can slide
+		ball.motion = Vector2(side * 1.5, 0)
+		var g := space.cast_motion(ball)
+		if g.is_empty() or g[0] < 0.2:
+			_wedged = true
+			return p                   # blocked: wedged against a wall
+		p += Vector2(side * 1.5 * g[0], -1.0)
+	return Vector2(INF, INF)
+
 
 func _swing_points(a: Vector2) -> Array[Vector2]:
 	var out: Array[Vector2] = []
