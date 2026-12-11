@@ -9,8 +9,7 @@ extends Node2D
 ##  * rust / stone / hot plate / oil are never holds (stone takes the hook only as a brake)
 ##  * consecutive holds are <= ~300 px apart (rope max 340) but most need a swing to reach
 ##  * every place you can stand has a hold above it in reach: no spot needs a restart
-##  * two load-cell gates: one in the Scrapyard teaches it, one at the Engine Room needs a
-##    crate carried up from the Scrapyard
+##  * one load-cell gate, at the Engine Room entrance, needs a crate carried up from the Scrapyard
 ##  * scripts/tools/route_check.gd proves all of this (run main with --routecheck)
 
 const W := 1600.0
@@ -174,57 +173,60 @@ func _shell() -> void:
 
 
 ## ---------------------------------------------------------------- 1. SCRAPYARD
-## Teaches the hook, then the load cell: carry a crate up from the floor to open the gate.
 
 func _scrapyard() -> void:
 	var d := decor_by_zone[0]
 	d.heap(Vector2(180, 0), 220, 70, 3)
-	d.heap(Vector2(900, 0), 300, 90, 7)
-	d.heap(Vector2(1000, -1500), 300, 60, 11)
+	d.heap(Vector2(760, 0), 260, 90, 7)
+	d.heap(Vector2(1000, -930), 300, 60, 11)
 	d.sign_text(Vector2(110, -330), "SECTOR 01 / SCRAP RECLAIM", 26)
-	d.sign_text(Vector2(110, -300), "STEEL HOLDS. RUST DOES NOT. RED HURTS.", 18, Color(0.55, 0.85, 1.0, 0.45))
-	d.sign_text(Vector2(90, -140), "LOADS OPEN GATES.  [E] LIFT  /  SET DOWN", 16, Color(0.9, 0.7, 0.3, 0.55))
-	d.pipe(Vector2(60, -560), Vector2(1540, -600), 22)
-	d.pipe(Vector2(60, -1350), Vector2(700, -1310), 14)
-	d.cable(Vector2(300, -1150), Vector2(1200, -1250), 120)
-	d.cable(Vector2(100, -1750), Vector2(900, -1700), 160)
+	d.sign_text(Vector2(110, -300), "STEEL HOLDS. RUST DOES NOT.", 18, Color(0.55, 0.85, 1.0, 0.45))
+	d.pipe(Vector2(60, -520), Vector2(1540, -560), 22)
+	d.pipe(Vector2(60, -1300), Vector2(700, -1260), 14)
+	d.cable(Vector2(300, -1000), Vector2(1200, -1100), 120)
+	d.cable(Vector2(100, -1700), Vector2(900, -1650), 160)
 
+	# small solid scrap mounds on the floor (rust)
 	rust(560, -26, 700, 26)
-	crate(Vector2(200, -20))
-	crate(Vector2(1000, -20))
+	rust(1440, -40, 1540, 40)
 
-	# first girders, then a ledge with a load cell under a shuttered barrier
+	# tutorial: first girders
 	steel(380, -250, 170)
 	steel(720, -470, 150)
 	steel(430, -700, 150)
-	bolt(330, -900)
-	rust(WALL, -840, 300, 30)
-	gate(Rect2(100, -848, 130, 8), Rect2(130, -1000, 170, 40))
-	rust(WALL, -1000, 130, 40)
-	rust(300, -1000, W - WALL, 40)             # the barrier: the only way on is through the shutter
-	d.sign_text(Vector2(320, -870), "LOAD CELL", 16, Color(0.9, 0.7, 0.3, 0.6))
-	bolt(220, -1075)
+	steel(560, -965, 120)
 	lamp(Vector2(380, -300), Color(0.6, 0.85, 1.0), 200.0)
 	lamp(Vector2(720, -520), Color(0.6, 0.85, 1.0), 160.0)
-	lamp(Vector2(200, -900), Color(1.0, 0.7, 0.35), 150.0, 0.2)
 
-	steel(460, -1290, 130)
-	steel(770, -1470, 120)
-	oil(940, -1500, 1240, 20)                  # slick catch ledge
-	bolt(980, -1620)
-	steel(1090, -1740, 130)
-	bolt(850, -1930)
-	steel(560, -2110, 130)
-	lamp(Vector2(980, -1290), Color(0.6, 0.85, 1.0), 170.0)
-	lamp(Vector2(1150, -1650), Color(0.6, 0.85, 1.0), 150.0, 0.3)
+	# counterweight lift (optional route teaching weight): stand on the platform,
+	# throw the crate into the basket, ride up.
+	crate(Vector2(1110, -20))
+	add_child(CounterweightLift.new().setup(Rect2(1300, -14, 110, 14), Rect2(1150, -40, 90, 56), 600.0, 60.0, 2.5))
+	steel(1195, -250, 100)                   # always a way out of the pit
+	rust(1410, -612, W - WALL, 40)          # lift landing
+	steel(1380, -880, 110)
+	d.sign_text(Vector2(1150, -170), "LOAD BASKET", 16, Color(0.9, 0.7, 0.3, 0.55))
+	lamp(Vector2(1460, -660), Color(1.0, 0.7, 0.35), 150.0, 0.2)
 
-	# rest ledge 2, against the left wall, with the crate the Engine Room gate needs
+	# rest ledge 1 (catches most early falls)
+	rust(700, -930, 1250, 40)
+	steel(980, -1190, 160)
+	steel(1320, -1420, 140)
+	oil(1000, -1560, 1300, 20)               # slick landing: momentum carries you off
+	steel(800, -1700, 150)
+	steel(560, -1930, 140)
+	steel(800, -2150, 140)
+	rust(990, -2290, 1040, 14)               # narrow ledge
+	lamp(Vector2(980, -1240), Color(0.6, 0.85, 1.0), 170.0)
+	lamp(Vector2(1150, -1600), Color(0.6, 0.85, 1.0), 150.0, 0.3)
+
+	# rest ledge 2, against the left wall, with a spare crate.
+	# Swing off the girder above it and drop on; climb out via the girder beside the furnace floor.
 	rust(WALL, -2240, 360, 50)
-	crate(Vector2(200, -2262))
-	d.sign_text(Vector2(75, -2300), "TAKE ONE. THE GATE UPSTAIRS NEEDS A LOAD.", 14, Color(0.9, 0.7, 0.3, 0.6))
+	crate(Vector2(200, -2260))
 	steel(520, -2380, 140)
-	steel(430, -2680, 120)                     # hangs past the furnace floor: swing right onto it
-	lamp(Vector2(250, -2310), Color(1.0, 0.65, 0.3), 180.0, 0.15)
+	steel(430, -2680, 120)                   # hangs past the furnace floor: swing right onto it
+	lamp(Vector2(250, -2300), Color(1.0, 0.65, 0.3), 180.0, 0.15)
 
 
 ## ---------------------------------------------------------------- 2. FURNACE

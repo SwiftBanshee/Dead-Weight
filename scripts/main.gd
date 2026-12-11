@@ -853,7 +853,7 @@ func _selftest() -> void:
 	await get_tree().create_timer(2.0).timeout
 	print("[selftest] after release pos=%s grounded=%s" % [player.global_position, player.grounded])
 	# crate pickup / throw
-	player.teleport(Vector2(1000, -20))
+	player.teleport(Vector2(1100, -20))
 	await get_tree().create_timer(0.5).timeout
 	var got := player.try_pickup()
 	print("[selftest] pickup=%s mass=%.1f" % [got, player.total_mass()])
@@ -861,6 +861,16 @@ func _selftest() -> void:
 	player.throw_carried()
 	await get_tree().create_timer(1.0).timeout
 	print("[selftest] thrown, carried=%s" % [player.carried])
+	# lift puzzle: stand on platform, put crate into basket
+	player.teleport(Vector2(1355, -30))
+	await get_tree().create_timer(0.5).timeout
+	for c in get_tree().get_nodes_in_group("crate"):
+		if c.home.x > 1000 and c.home.y > -100:
+			c.respawn_home()
+			await get_tree().physics_frame
+			c.release(Vector2(1195, -30), Vector2.ZERO, null)
+	await get_tree().create_timer(4.0).timeout
+	print("[selftest] lift: player y=%.1f (rises toward -620 if lift works)" % player.global_position.y)
 	# load-cell gate: the worker alone does not open it; a crate on the plate does
 	var gate0: LoadGate = get_tree().get_nodes_in_group("load_gate")[0]
 	player.teleport(gate0.plate.get_center() + Vector2(0, -14))
@@ -869,7 +879,7 @@ func _selftest() -> void:
 	player.teleport(gate0.plate.get_center() + Vector2(150, -14))
 	var crate0 = null
 	for c in get_tree().get_nodes_in_group("crate"):
-		if c.home.x < 400 and c.home.y > -100:
+		if c.home.x < 400 and absf(c.home.y + 2260.0) < 40.0:
 			crate0 = c
 	crate0.release(gate0.plate.get_center() + Vector2(0, -20), Vector2.ZERO, null)
 	await get_tree().create_timer(2.0).timeout
