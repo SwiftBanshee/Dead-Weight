@@ -265,58 +265,62 @@ func _shell() -> void:
 
 
 ## ---------------------------------------------------------------- 1. WAREHOUSE
-## Learn to move: hook and reel up a rack, swing to the next one, ride the crane, walk a belt.
-## The crate lift on the right shows what weight does.
+## A slow start, one lesson per bay, each with its sign and a short fall if it goes wrong:
+##   hook + reel  ->  swing  ->  a slow belt  ->  carry a crate, ride the lift  ->  the crane
+##   ->  a gentle climb out.
 
 func _warehouse() -> void:
 	var d := decor_by_zone[0]
-	d.heap(Vector2(1000, -930), 300, 60, 11)
-	d.sign_text(Vector2(110, -330), "SECTOR 01 / WAREHOUSE", 26)
-	d.sign_text(Vector2(110, -300), "STEEL HOLDS. RUST DOES NOT. RED HURTS.", 18, Color(0.55, 0.85, 1.0, 0.45))
-	d.pipe(Vector2(60, -1380), Vector2(1540, -1400), 16)
-	d.cable(Vector2(100, -1700), Vector2(900, -1650), 160)
+	var tip := Color(0.9, 0.75, 0.4, 0.7)
+	d.sign_text(Vector2(1060, -360), "SECTOR 01 / WAREHOUSE", 26)
+	d.sign_text(Vector2(1060, -330), "BLUE-EDGED STEEL HOLDS. RUST DOESN'T.", 16, Color(0.55, 0.85, 1.0, 0.55))
+	d.sign_text(Vector2(1060, -306), "RED HURTS.", 16, Color(1.0, 0.5, 0.35, 0.6))
+	d.pipe(Vector2(60, -1500), Vector2(1540, -1520), 16)
 
-	# rack A: hook a shelf, reel up, climb on
-	rack(250, 510, 0, -820)
-	steel(380, -250, 200)
-	steel(380, -520, 200)
-	crate(Vector2(200, -20))
+	# lesson 1: hook and reel, straight up a rack
+	rack(250, 510, 0, -560)
+	d.sign_text(Vector2(110, -120), "AIM AT THE SHELF. HOLD LEFT CLICK TO HOOK.", 16, tip)
+	d.sign_text(Vector2(110, -96), "HOLD W TO REEL IN. S LETS ROPE OUT.", 16, tip)
+	steel(380, -250, 220)
+	steel(380, -480, 220)
+	crate(Vector2(160, -20))
 	lamp(Vector2(380, -300), Color(0.6, 0.85, 1.0), 200.0)
 
-	# rack B: swing across to it
-	rack(780, 1020, 0, -1100)
-	steel(900, -420, 200)
-	steel(900, -720, 200)
-	steel(900, -1020, 200)
-	lamp(Vector2(900, -760), Color(0.6, 0.85, 1.0), 160.0)
+	# lesson 2: swing across to the next rack (the floor is right below if you miss)
+	rack(770, 950, 0, -840)
+	d.sign_text(Vector2(110, -700), "HOOK THE NEXT SHELF. A / D TO SWING.", 16, tip)
+	steel(860, -560, 180)
+	steel(860, -800, 180)
+	lamp(Vector2(860, -620), Color(0.6, 0.85, 1.0), 170.0)
 
-	# the floor belt brings a crate to the lift
-	belt(540, 1100, -16, 55)
-	crate(Vector2(640, -40))
-	d.sign_text(Vector2(1150, -170), "LOAD BASKET", 16, Color(0.9, 0.7, 0.3, 0.55))
-	lift(Rect2(1300, -14, 110, 14), Rect2(1150, -40, 90, 56), 600.0, 2.5)
-	steel(1195, -250, 100)                   # always a way out of the pit
-	rust(1410, -612, W - WALL, 40)          # lift landing
-	steel(1380, -880, 110)
-	steel(1320, -1120, 100)
-	lamp(Vector2(1460, -660), Color(1.0, 0.7, 0.35), 150.0, 0.2)
+	# lesson 3: a slow belt along the mezzanine
+	rust(960, -800, W - WALL, 30)
+	belt(1000, 1250, -800, 45)
+	d.sign_text(Vector2(990, -880), "BELTS CARRY YOU. WALK AGAINST ONE TO HOLD STILL.", 14, tip)
+	crate(Vector2(1040, -830))
 
-	# the crane: hook the trolley and ride it across
-	trolley(Vector2(1250, -1250), Vector2(560, -1250), 90, 7.0)
-	d.sign_text(Vector2(620, -1440), "CRANE 2T", 16, Color(0.9, 0.7, 0.3, 0.5))
+	# lesson 4: pick up the crate the belt brought, stand on the lift, throw it in the basket
+	d.sign_text(Vector2(975, -1060), "[E] PICKS UP / THROWS A CRATE.", 14, tip)
+	d.sign_text(Vector2(975, -1036), "STAND ON THE LIFT FIRST,", 14, tip)
+	d.sign_text(Vector2(975, -1012), "THEN THROW THE CRATE IN THE BASKET.", 14, tip)
+	lift(Rect2(1420, -814, 110, 14), Rect2(1290, -840, 100, 56), 600.0, 2.5)
+	rust(1100, -1412, 1415, 30)             # lift landing
+	lamp(Vector2(1380, -900), Color(1.0, 0.7, 0.35), 170.0, 0.1)
 
-	# rack C up the left wall, then the upper belt
-	rack(180, 440, -1300, -2300)
-	steel(310, -1500, 200)
-	steel(310, -1780, 200)
-	steel(310, -2060, 200)
-	belt(420, 980, -2060, 70)
-	d.sign_text(Vector2(450, -2110), "BELTS CARRY YOU. MIND THE END.", 16, Color(0.9, 0.7, 0.3, 0.55))
-	steel(1150, -2280, 140)
+	# lesson 5: the crane carries you across
+	trolley(Vector2(1200, -1650), Vector2(500, -1650), 90, 8.0)
+	d.sign_text(Vector2(1110, -1480), "HOOK THE CRANE. RIDE IT. LET GO OVER THE NEXT RACK.", 14, tip)
+	lamp(Vector2(850, -1580), Color(0.6, 0.85, 1.0), 170.0)
+
+	# lesson 6: reel up the last rack, swing out to the assembly line
+	rack(200, 400, -1700, -2300)
+	steel(300, -1900, 200)
+	steel(300, -2150, 200)
+	steel(650, -2350, 150)
+	steel(950, -2420, 140)
 	steel(1380, -2500, 120)
-	lamp(Vector2(310, -1560), Color(0.6, 0.85, 1.0), 170.0)
-	lamp(Vector2(1150, -2330), Color(0.6, 0.85, 1.0), 150.0, 0.3)
-
+	lamp(Vector2(300, -1960), Color(0.6, 0.85, 1.0), 170.0)
+	lamp(Vector2(950, -2470), Color(0.6, 0.85, 1.0), 150.0, 0.3)
 
 ## ---------------------------------------------------------------- 2. ASSEMBLY LINE
 ## Every way up is a crate lift. Belts bring the crates; presses stamp along the belts.

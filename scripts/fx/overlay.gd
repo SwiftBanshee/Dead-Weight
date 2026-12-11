@@ -1,7 +1,7 @@
 class_name Overlay
 extends Node2D
-## Screen-space atmosphere above the world: drifting fog bands, heat tint, vignette,
-## and dark foreground silhouettes that slide past faster than the world (depth).
+## Screen-space atmosphere above the world: faint fog bands, heat tint and a vignette.
+## Nothing solid is drawn in front of the world: it made the climb hard to read.
 
 var cam_pos := Vector2.ZERO
 var cam_zoom := 1.0
@@ -46,6 +46,7 @@ func _draw() -> void:
 	var f := 1.35
 	var center := vp * 0.5
 	var inside := clampf((cam_pos.y - Zones.SUMMIT_Y - 50.0) / 250.0, 0.0, 1.0)   # no machine silhouettes out under the sky
+	inside = 0.0   # foreground silhouettes are off
 	for e in _fg:
 		if inside <= 0.0:
 			break
@@ -69,7 +70,7 @@ func _draw() -> void:
 	for i in 4:
 		var by := fmod(i * 260.0 - cam_pos.y * (0.15 + i * 0.05) + time * (6.0 + i * 3.0), vp.y + 400.0) - 200.0
 		var band_h := 140.0 + i * 30.0
-		var a := 0.035 + 0.015 * sin(time * 0.3 + i)
+		var a := 0.015 + 0.006 * sin(time * 0.3 + i)
 		var c0 := Color(fog.r, fog.g, fog.b, 0.0)
 		var c1 := Color(fog.r, fog.g, fog.b, a)
 		draw_polygon(PackedVector2Array([Vector2(0, by), Vector2(vp.x, by), Vector2(vp.x, by + band_h * 0.5), Vector2(0, by + band_h * 0.5)]),

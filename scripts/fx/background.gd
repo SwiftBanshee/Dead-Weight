@@ -4,11 +4,12 @@ extends Node2D
 ## Three depth layers; far layers are drowned in the zone's fog color.
 ## Lives on a CanvasLayer behind the world and is redrawn every frame from the camera.
 
+## Kept far back and low in contrast so the climbable world in front always reads clearly.
 const LAYERS := [
-	{"f": 0.12, "scale": 0.55, "fog": 0.78, "spacing": 520.0},
-	{"f": 0.28, "scale": 0.8, "fog": 0.55, "spacing": 430.0},
-	{"f": 0.5, "scale": 1.1, "fog": 0.3, "spacing": 380.0},
+	{"f": 0.1, "scale": 0.55, "fog": 0.85, "spacing": 560.0},
+	{"f": 0.2, "scale": 0.75, "fog": 0.7, "spacing": 480.0},
 ]
+const PUSH_BACK := 0.45   # dark wash over the background, behind the world
 
 var cam_pos := Vector2.ZERO
 var cam_zoom := 1.0
@@ -91,6 +92,8 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(fog.r, fog.g, fog.b, 0.06))
 		if li == 0:
 			_draw_rays(vp, accent)
+	# push the whole background back so it never competes with the holds
+	draw_rect(Rect2(Vector2.ZERO, vp), Color(top_c.darkened(0.5), PUSH_BACK))
 	var out_k := clampf((Zones.SUMMIT_Y + 50.0 - cam_pos.y) / 250.0, 0.0, 1.0)
 	if out_k > 0.0:
 		_draw_outside(vp, center, out_k)

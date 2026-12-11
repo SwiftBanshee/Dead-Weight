@@ -853,7 +853,7 @@ func _selftest() -> void:
 	await get_tree().create_timer(2.0).timeout
 	print("[selftest] after release pos=%s grounded=%s" % [player.global_position, player.grounded])
 	# crate pickup / throw
-	player.teleport(Vector2(200, -20))
+	player.teleport(Vector2(180, -20))
 	await get_tree().create_timer(0.5).timeout
 	var got := player.try_pickup()
 	print("[selftest] pickup=%s mass=%.1f" % [got, player.total_mass()])
@@ -862,15 +862,15 @@ func _selftest() -> void:
 	await get_tree().create_timer(1.0).timeout
 	print("[selftest] thrown, carried=%s" % [player.carried])
 	# lift puzzle: stand on platform, put crate into basket
-	player.teleport(Vector2(1355, -30))
+	player.teleport(Vector2(1475, -830))
 	await get_tree().create_timer(0.5).timeout
 	for c in get_tree().get_nodes_in_group("crate"):
-		if c.home.x > 600 and c.home.y > -100:
+		if absf(c.home.y + 830.0) < 20.0:
 			c.respawn_home()
 			await get_tree().physics_frame
-			c.release(Vector2(1195, -30), Vector2.ZERO, null)
+			c.release(Vector2(1340, -830), Vector2.ZERO, null)
 	await get_tree().create_timer(4.0).timeout
-	print("[selftest] lift: player y=%.1f (rises toward -620 if lift works)" % player.global_position.y)
+	print("[selftest] lift: player y=%.1f (rises toward -1420 if lift works)" % player.global_position.y)
 	# the cargo lift: the worker alone stays down; a crate in the basket carries them up
 	var key_lift = null
 	for l in get_tree().get_nodes_in_group("lift"):
@@ -996,7 +996,7 @@ func _screenshots() -> void:
 	state = State.PLAYING
 	player.controls_enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	var spots := [Vector2(330, -20), Vector2(900, -1035), Vector2(900, -2712), Vector2(700, -3815),
+	var spots := [Vector2(330, -20), Vector2(1100, -815), Vector2(900, -2712), Vector2(700, -3815),
 		Vector2(830, -5815), Vector2(1480, -8580), Vector2(900, -9375), Vector2(1300, -12575), Vector2(800, -15115),
 		Vector2(1350, -18165), Vector2(1300, -21010), Vector2(840, -25410), Vector2(830, -26415), Vector2(840, Zones.SUMMIT_Y - 30.0)]
 	for i in spots.size():

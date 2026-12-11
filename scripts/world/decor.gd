@@ -10,6 +10,7 @@ var _font: Font
 func _ready() -> void:
 	material = FX.surface_material()
 	z_index = -1
+	modulate = Color(0.72, 0.72, 0.75)   # scenery sits back; the blocks you can use stay bright
 	_font = UITheme.font()
 
 
