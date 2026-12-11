@@ -3,7 +3,7 @@ class_name Zones
 ## World y grows downward; heights are reported as -y / PX_PER_M.
 
 const PX_PER_M := 16.0
-const SUMMIT_Y := -20000.0   # the roof: standing on it means you got out
+const SUMMIT_Y := -23000.0   # the roof: standing on it means you got out
 
 const LIST := [
 	{
@@ -49,8 +49,14 @@ const LIST := [
 		"fog": Color(0.3, 0.28, 0.42), "accent": Color(0.8, 0.7, 1.0), "ember": 0.0, "dust": 1.0,
 	},
 	{
+		"name": "THE RAFTERS", "sub": "condemned",
+		"bottom": -20000.0, "top": -23000.0,
+		"sky_top": Color(0.03, 0.025, 0.02), "sky_bottom": Color(0.13, 0.1, 0.07),
+		"fog": Color(0.3, 0.25, 0.18), "accent": Color(0.95, 0.75, 0.5), "ember": 0.0, "dust": 1.0,
+	},
+	{
 		"name": "OUTSIDE", "sub": "first light",
-		"bottom": -20000.0, "top": -24000.0,
+		"bottom": -23000.0, "top": -27000.0,
 		"sky_top": Color(0.16, 0.22, 0.42), "sky_bottom": Color(0.95, 0.58, 0.36),
 		"fog": Color(0.75, 0.55, 0.45), "accent": Color(1.0, 0.75, 0.5), "ember": 0.0, "dust": 0.1,
 	},

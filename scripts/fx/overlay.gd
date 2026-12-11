@@ -22,7 +22,7 @@ func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 	var y := 400.0
-	while y > -20500.0:
+	while y > Zones.SUMMIT_Y - 500.0:
 		_fg.append({"x": rng.randf_range(-200, 1800), "y": y, "w": rng.randf_range(40, 110),
 			"kind": rng.randi_range(0, 1)})
 		y -= rng.randf_range(700, 1300)
@@ -45,7 +45,7 @@ func _draw() -> void:
 	# foreground silhouettes (parallax 1.35)
 	var f := 1.35
 	var center := vp * 0.5
-	var inside := clampf((cam_pos.y + 19950.0) / 250.0, 0.0, 1.0)   # no machine silhouettes out under the sky
+	var inside := clampf((cam_pos.y - Zones.SUMMIT_Y - 50.0) / 250.0, 0.0, 1.0)   # no machine silhouettes out under the sky
 	for e in _fg:
 		if inside <= 0.0:
 			break
@@ -105,10 +105,10 @@ func _draw() -> void:
 
 
 func _draw_smoke(vp: Vector2) -> void:
-	var col := Color(0.12, 0.13, 0.1)
-	var a := smoke * 0.95
-	var r_in := lerpf(420.0, 75.0, smoke)
-	var r_out := r_in + 190.0
+	var col := Color(0.07, 0.075, 0.06)
+	var a := minf(1.0, smoke * 1.08)
+	var r_in := lerpf(380.0, 48.0, smoke)
+	var r_out := r_in + 110.0
 	var far := vp.length() + 200.0
 	var n := 36
 	for i in n:
@@ -129,7 +129,7 @@ func _draw_smoke(vp: Vector2) -> void:
 		var by := fmod(k * 131.0 - time * (10.0 + k * 2.0), vp.y + 400.0)
 		by = by + 400.0 if by < 0.0 else by
 		by -= 200.0
-		draw_circle(Vector2(bx, by), 120.0 + k * 14.0, Color(0.2, 0.21, 0.17, 0.06 * smoke))
+		draw_circle(Vector2(bx, by), 120.0 + k * 14.0, Color(0.16, 0.17, 0.13, 0.2 * smoke))
 
 
 func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, outer: Color, inner: Color, inner_first_mid := false) -> void:

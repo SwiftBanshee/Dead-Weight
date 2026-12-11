@@ -1,7 +1,7 @@
 class_name ChainPendulum
 extends AnimatableBody2D
 ## Giant hanging chain with a counterweight hook, driven by the machine in a steady swing.
-## Grapple it and it carries you through its arc.
+## A hazard, not a hold: it swings through the climb and knocks you off your line.
 
 var length := 300.0
 var amplitude := 0.55
@@ -26,7 +26,7 @@ func _ready() -> void:
 	sync_to_physics = true
 	collision_layer = 1
 	collision_mask = 0
-	set_meta("grapple", true)
+	set_meta("grapple", false)
 	var link := CollisionShape2D.new()
 	var rs := RectangleShape2D.new()
 	rs.size = Vector2(8, length - 20.0)
@@ -66,11 +66,12 @@ func _draw() -> void:
 			draw_line(Vector2(0, y), Vector2(0, y + 12.0), c, 3.0, true)
 		y += 10.0
 		i += 1
-	draw_line(Vector2(-4.5, 10), Vector2(-4.5, length - 6.0), Color(0.55, 0.92, 1.0, 0.25), 1.0)
+
 	# weight + hook
 	var w := Rect2(Vector2(-17, length - 7.0), Vector2(34, 26))
-	draw_rect(w, Color(0.22, 0.24, 0.27))
-	draw_rect(Rect2(w.position, Vector2(34, 4)), Color(0.45, 0.52, 0.58))
-	draw_line(w.position + Vector2(4, 13), w.position + Vector2(30, 13), Color(0.8, 0.6, 0.1, 0.8), 4.0)
-	draw_rect(w, Color(0.55, 0.92, 1.0, 0.8), false, 1.2)
+	draw_rect(w, Color(0.34, 0.15, 0.1))
+	for k in 4:
+		var x0 := w.position.x + 2.0 + k * 9.0
+		draw_line(Vector2(x0, w.end.y - 2.0), Vector2(x0 + 6.0, w.position.y + 2.0), Color(0.95, 0.7, 0.1, 0.85), 3.0)
+	draw_rect(w, Color(1.0, 0.42, 0.2, 0.7), false, 1.2)
 	draw_arc(Vector2(0, length + 26.0), 8.0, 0.0, PI * 1.1, 12, Color(0.5, 0.55, 0.6), 3.0, true)

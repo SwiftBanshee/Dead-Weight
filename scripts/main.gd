@@ -35,14 +35,17 @@ var _was_fast_fall := false
 var _summit_reached := false
 var _autotest := false
 var _pickup_t := -100.0
+var _grit_t := 0.0
 var _spark_t := 0.0
 var _was_warn := false
 var _cine_id := 0
 var _cine_skip := false
 var _cine_on := false
+const W_ROOF := 1600.0
+const LAYOUT_VERSION := 2      # bump whenever the level layout changes, so old saved climbs aren't resumed
 const ENDING_LINES := [
 	"Air. Actual air.",
-	"Twelve hundred metres of rust, and the sky was right here the whole time.",
+	"Fourteen hundred metres of rust, and the sky was right here the whole time.",
 	"Down there, the Hollow keeps turning. It doesn't need me.",
 	"Maybe it never did.",
 	"Shift's over.",
@@ -287,6 +290,17 @@ func _play_ending() -> void:
 	cam.free_zoom = 1.15
 	cam.free_target = player.global_position + Vector2(0, -40)
 	background.dawn = 0.0
+	# you may still be flying out of the hatch: let the worker come down onto the roof,
+	# and put them on it if they missed it (fell back down the hatch, or off the side)
+	var land_t := 0.0
+	while not player.grounded and land_t < 2.5:
+		if not await _cine_frame(id):
+			_cine_cleanup(id)
+			return
+		land_t += get_process_delta_time()
+		_keep_on_roof()
+		cam.free_target = player.global_position + Vector2(0, -40)
+	_keep_on_roof(true)
 	# walk away from the hatch to the nearer edge of the roof
 	var edge_x := 1380.0 if player.global_position.x > 840.0 else 300.0
 	var dir := signf(edge_x - player.global_position.x)
@@ -321,6 +335,15 @@ func _play_ending() -> void:
 		t += get_process_delta_time()
 		overlay.title_alpha = clampf(t / 1.5, 0.0, 1.0)
 	_cine_cleanup(id)
+
+
+## During the ending the worker must stay on the roof, whatever speed they came out at.
+func _keep_on_roof(require_ground := false) -> void:
+	var p := player.global_position
+	var off := p.x < 75.0 or p.x > W_ROOF - 75.0 or p.y > Zones.SUMMIT_Y + 6.0 or p.y < Zones.SUMMIT_Y - 2500.0
+	var over_hole := p.x > 730.0 and p.x < 950.0 and p.y > Zones.SUMMIT_Y - 60.0
+	if off or over_hole or (require_ground and not player.grounded):
+		player.teleport(Vector2(1100.0 if p.x > 840.0 else 560.0, Zones.SUMMIT_Y - 12.0))
 
 
 ## One frame of the cutscene. Returns false if it was skipped or cancelled.
@@ -383,6 +406,7 @@ func _cine_cleanup(id: int) -> void:
 	# skipped or finished: land on the sunrise with the ending card
 	player.sitting = true
 	player.scripted_walk = 0.0
+	_keep_on_roof(true)
 	background.dawn = 1.0
 	overlay.caption = ""
 	overlay.cine = 0.0
@@ -531,11 +555,12 @@ func _update_play(delta: float) -> void:
 	_update_voice(delta, h, z)
 
 	# summit
-	if not _summit_reached and not _autotest and p.y < Zones.SUMMIT_Y - 4.0 and player.grounded:
+	if not _summit_reached and not _autotest and p.y < Zones.SUMMIT_Y - 4.0:
 		_reach_summit()
 
 	# safety net: anything that escapes the machine is returned to the floor
-	if p.y > 500.0 or p.x < -100.0 or p.x > 1700.0 or p.y < Level.TOP - 100.0:
+	# (anything above the roof line counts as escaping, so there is no upper bound here)
+	if p.y > 500.0 or p.x < -100.0 or p.x > 1700.0:
 		player.teleport(level.start_pos)
 
 	_save_t += delta
@@ -587,8 +612,16 @@ func _update_audio(_delta: float) -> void:
 	var wind := clampf((h01 - 0.35) / 0.5, 0.0, 1.0) * 0.8
 	for wz in get_tree().get_nodes_in_group("wind_zone"):
 		if wz.rect.has_point(p):
-			wind = maxf(wind, 0.5 + absf(wz.gust) * 0.6)
-	Sfx.set_loop("wind", wind)
+			wind = maxf(wind, 0.45 + absf(wz.gust) * 0.9)
+			# a strong gust tugs at the worker: shake, grit, a lean in the wind's direction
+			if absf(wz.gust) > 0.6:
+				cam.add_trauma(0.012 * absf(wz.gust))
+				_grit_t -= get_physics_process_delta_time()
+				if _grit_t <= 0.0:
+					_grit_t = 0.08
+					fx.sparks(p + Vector2(-signf(wz.gust) * 30.0, randf_range(-30.0, 10.0)), Vector2(signf(wz.gust), -0.1), Color(0.75, 0.7, 0.6), 2)
+			player.wind_lean = wz.gust
+	Sfx.set_loop("wind", wind, 0.8 + absf(player.wind_lean) * 0.5)
 	# machine hum: a bed under everything, never the loudest thing; fades in over the first seconds of a climb
 	Sfx.set_loop("machine", lerpf(0.28, 0.12, h01) * clampf(run_time / 6.0, 0.0, 1.0))
 	Sfx.set_loop("scrape", clampf(player.brake_slip / 500.0, 0.0, 1.0), 0.8 + clampf(player.brake_slip / 1500.0, 0.0, 0.5))
@@ -707,6 +740,14 @@ func _update_voice(delta: float, h: float, z: int) -> void:
 		_say_once("summit")
 	if _smoke_warned:
 		_say_once("smoke")
+	# standing under a shut gate with nothing to put on its load cell
+	for g in get_tree().get_nodes_in_group("load_gate"):
+		if not g.is_open and player.global_position.distance_to(g.plate.get_center()) < 380.0 and player.carried == null:
+			var near_load := false
+			for c in get_tree().get_nodes_in_group("crate"):
+				if c.global_position.distance_to(g.plate.get_center()) < 700.0:
+					near_load = true
+			_say_once("gate_nocrate" if not near_load else "gate")
 	# sparks while a stone hook skids
 	_spark_t -= delta
 	if player.brake_slip > 60.0 and _spark_t <= 0.0:
@@ -739,6 +780,7 @@ func _save_run() -> void:
 	cfg.load(SAVE_PATH)
 	cfg.set_value("best", "height", best_m)
 	cfg.set_value("run", "active", true)
+	cfg.set_value("run", "layout", LAYOUT_VERSION)
 	cfg.set_value("run", "pos", player.global_position)
 	cfg.set_value("run", "vel", player.linear_velocity)
 	cfg.set_value("run", "time", run_time)
@@ -751,12 +793,13 @@ func _has_saved_run() -> bool:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) != OK:
 		return false
-	return bool(cfg.get_value("run", "active", false))
+	# a climb saved in an older version of the level can't be resumed in this one
+	return bool(cfg.get_value("run", "active", false)) and int(cfg.get_value("run", "layout", 1)) == LAYOUT_VERSION
 
 
 func _load_run() -> bool:
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK or not bool(cfg.get_value("run", "active", false)):
+	if cfg.load(SAVE_PATH) != OK or not _has_saved_run():
 		return false
 	_build_level()
 	var pos: Vector2 = cfg.get_value("run", "pos", level.start_pos)
@@ -783,10 +826,6 @@ func _clear_saved_run() -> void:
 
 func _selftest() -> void:
 	print("[selftest] building level")
-	var issues := level.reachability_report()
-	print("[selftest] holds without a hold above within range: %d" % issues.size())
-	for r in issues:
-		print("   ", r)
 	state = State.PLAYING
 	_autotest = true
 	player.controls_enabled = true
@@ -814,7 +853,7 @@ func _selftest() -> void:
 	await get_tree().create_timer(2.0).timeout
 	print("[selftest] after release pos=%s grounded=%s" % [player.global_position, player.grounded])
 	# crate pickup / throw
-	player.teleport(Vector2(1100, -20))
+	player.teleport(Vector2(1000, -20))
 	await get_tree().create_timer(0.5).timeout
 	var got := player.try_pickup()
 	print("[selftest] pickup=%s mass=%.1f" % [got, player.total_mass()])
@@ -822,16 +861,29 @@ func _selftest() -> void:
 	player.throw_carried()
 	await get_tree().create_timer(1.0).timeout
 	print("[selftest] thrown, carried=%s" % [player.carried])
-	# lift puzzle: stand on platform, put crate into basket
-	player.teleport(Vector2(1355, -30))
-	await get_tree().create_timer(0.5).timeout
+	# load-cell gate: the worker alone does not open it; a crate on the plate does
+	var gate0: LoadGate = get_tree().get_nodes_in_group("load_gate")[0]
+	player.teleport(gate0.plate.get_center() + Vector2(0, -14))
+	await get_tree().create_timer(1.0).timeout
+	print("[selftest] gate: worker on plate open=%s (should be false)" % gate0.is_open)
+	player.teleport(gate0.plate.get_center() + Vector2(150, -14))
+	var crate0 = null
 	for c in get_tree().get_nodes_in_group("crate"):
-		if c.home.x > 1000 and c.home.y > -100:
-			c.respawn_home()
-			await get_tree().physics_frame
-			c.release(Vector2(1195, -30), Vector2.ZERO, null)
-	await get_tree().create_timer(4.0).timeout
-	print("[selftest] lift: player y=%.1f (rises toward -620 if lift works)" % player.global_position.y)
+		if c.home.x < 400 and c.home.y > -100:
+			crate0 = c
+	crate0.release(gate0.plate.get_center() + Vector2(0, -20), Vector2.ZERO, null)
+	await get_tree().create_timer(2.0).timeout
+	print("[selftest] gate: crate on plate open=%s k=%.2f (should be true, 1.00)" % [gate0.is_open, gate0.open_k])
+	crate0.respawn_home()
+	await get_tree().create_timer(1.5).timeout
+	print("[selftest] gate: crate gone open=%s" % gate0.is_open)
+	# a sideways vent shoves the worker
+	player.teleport(Vector2(1400, -3150))
+	var x0 := player.global_position.x
+	for i in 300:
+		await get_tree().physics_frame
+		player.teleport(Vector2(player.global_position.x, -3150), Vector2(player.linear_velocity.x, 0))   # hold it in the jet's height
+	print("[selftest] side vent: moved %.0f px left over 2.5 s" % (x0 - player.global_position.x))
 	# vent test
 	player.teleport(Vector2(1195, -2580))
 	var min_y := player.global_position.y
@@ -872,10 +924,25 @@ func _routecheck() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var t0 := Time.get_ticks_msec()
-	var rc := RouteCheck.new(level, world.get_world_2d().direct_space_state)
-	var res := rc.run(level.start_pos + Vector2(0, -2), Zones.SUMMIT_Y - 8.0)
+	var space := world.get_world_2d().direct_space_state
+	var rc := RouteCheck.new(level, space)
+	var res := rc.run(level.start_pos + Vector2(0, -2), Zones.SUMMIT_Y - 8.0, true)
 	print("[route] ok=%s best=%s (%.0f m)  stands=%d anchors=%d  %d ms" % [res.ok, res.best_p, Zones.height_m(res.best_y),
 		rc.stands.size(), rc.anchors.size(), Time.get_ticks_msec() - t0])
+	# group stuck spots into platforms so the report stays short
+	var spots := {}
+	for s: Vector2 in res.stuck:
+		var k := Vector2i(int(s.y), int(s.x / 150.0))
+		spots[k] = s
+	print("[route] stuck stands: %d" % res.stuck.size())
+	for k in spots:
+		print("[route]   stuck near %s" % spots[k])
+	# each load-cell gate must really block the way while it is shut
+	for gi in level.gate_rects.size():
+		var rc2 := RouteCheck.new(level, space)
+		rc2.closed_gates = [level.gate_rects[gi]]
+		var r2 := rc2.run(level.start_pos + Vector2(0, -2), Zones.SUMMIT_Y - 8.0)
+		print("[route] gate %d shut: ok=%s best=%s  (should be false, stopping under y=%.0f)" % [gi, r2.ok, r2.best_p, level.gate_rects[gi].position.y])
 	get_tree().quit()
 
 
@@ -896,9 +963,12 @@ func _flowtest() -> void:
 	print("[flow] menu, has save=%s" % _has_saved_run())
 	_on_continue()
 	print("[flow] continued at %s" % player.global_position)
-	player.teleport(Vector2(400, Zones.SUMMIT_Y - 15.0))
-	await get_tree().create_timer(6.0).timeout
-	print("[flow] ending cutscene running=%s sitting=%s cine=%.2f dawn=%.2f" % [_cine_on, player.sitting, overlay.cine, background.dawn])
+	# fly out of the hatch far too fast (this used to send you back to the start)
+	player.teleport(Vector2(785, Zones.SUMMIT_Y + 170.0), Vector2(120, -2600))
+	await get_tree().create_timer(0.6).timeout
+	print("[flow] launched: pos=%s summit=%s" % [player.global_position, _summit_reached])
+	await get_tree().create_timer(5.4).timeout
+	print("[flow] ending cutscene running=%s sitting=%s cine=%.2f dawn=%.2f pos=%s" % [_cine_on, player.sitting, overlay.cine, background.dawn, player.global_position])
 	_cine_skip = true
 	await get_tree().create_timer(0.5).timeout
 	print("[flow] ending state=%d best=%.0f card=%s" % [state, best_m, menus.is_open()])
@@ -920,7 +990,7 @@ func _screenshots() -> void:
 	player.controls_enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var spots := [Vector2(330, -20), Vector2(900, -1000), Vector2(900, -2600), Vector2(700, -3300),
-		Vector2(1000, -5100), Vector2(1000, -6150), Vector2(800, -8500), Vector2(1300, -10830), Vector2(840, -13230), Vector2(700, -15000), Vector2(900, -18300), Vector2(840, -19430), Vector2(840, -20030)]
+		Vector2(1440, -5010), Vector2(1000, -6150), Vector2(800, -8500), Vector2(1330, -11060), Vector2(840, -13230), Vector2(700, -15000), Vector2(900, -18300), Vector2(840, -19430), Vector2(830, -20420), Vector2(840, -23030)]
 	for i in spots.size():
 		player.teleport(spots[i])
 		cam.snap_to(spots[i] + Vector2(0, -70))
@@ -940,7 +1010,7 @@ func _screenshots() -> void:
 		img.save_png("user://shot_%d.png" % i)
 		print("[shots] saved %d" % i)
 	# the ending cutscene, mid-sunrise
-	player.teleport(Vector2(1100, -20012))
+	player.teleport(Vector2(1100, Zones.SUMMIT_Y - 12.0))
 	await get_tree().create_timer(0.5).timeout
 	_reach_summit()
 	await get_tree().create_timer(16.0).timeout

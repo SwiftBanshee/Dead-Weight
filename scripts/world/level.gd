@@ -1,23 +1,29 @@
 class_name Level
 extends Node2D
-## Builds THE HOLLOW: one continuous vertical machine, ~825 m tall.
-## Coordinates: x 0..1600, ground at y = 0, the roof (the way out) at y = -20000 (up is negative).
+## Builds THE HOLLOW: one continuous vertical machine, ~1440 m tall.
+## Coordinates: x 0..1600, ground at y = 0, the roof (the way out) at y = -23000 (up is negative).
 ##
 ## Design rules used throughout:
-##  * grappleable = steel with a cyan rim (girders, bolts, gears, chains, pistons, movers)
-##  * rust / stone / hot plate / oil are never grappleable
-##  * consecutive holds are <= ~330 px apart (rope max 340) but often need a swing to reach
-##  * broad rust ledges act as "catchers" so most falls are partial, a few are not.
+##  * holds = steel with a cyan rim: girders, bolts, the odd moving platform, rotten planks
+##  * hazards = rust-red with a hazard rim: cogs, swinging chains, pistons. They shove; they never hold.
+##  * rust / stone / hot plate / oil are never holds (stone takes the hook only as a brake)
+##  * consecutive holds are <= ~300 px apart (rope max 340) but most need a swing to reach
+##  * every place you can stand has a hold above it in reach: no spot needs a restart
+##  * two load-cell gates: one in the Scrapyard teaches it, one at the Engine Room needs a
+##    crate carried up from the Scrapyard
+##  * scripts/tools/route_check.gd proves all of this (run main with --routecheck)
 
 const W := 1600.0
 const WALL := 60.0
-const TOP := -20000.0
+const TOP := -23000.0
 
 var decor_by_zone: Array[Decor] = []
-var grapple_rects: Array[Rect2] = []   # used by the reachability self-check
+var grapple_rects: Array[Rect2] = []
 var static_holds: Array[Rect2] = []    # route checker data
 var dynamic_holds: Array[Rect2] = []
 var stand_tops: Array[Rect2] = []
+var crumble_tops: Array[Rect2] = []
+var gate_rects: Array[Rect2] = []      # closed shutters (the route checker can treat them as walls)
 var start_pos := Vector2(330, -10)
 
 
@@ -34,6 +40,7 @@ func build() -> void:
 	_core()
 	_governor()
 	_crown()
+	_rafters()
 
 
 ## ---------------------------------------------------------------- primitives
@@ -85,13 +92,13 @@ func bolt(cx: float, cy: float) -> void:
 	_decor_at(cy).pipe(Vector2(cx, cy - 8), Vector2(cx, cy - 60), 3.0, Color(0.1, 0.09, 0.09))
 
 
+## Hazard: a turning cog. Not a hold.
 func gear(cx: float, cy: float, r: float, spd: float) -> void:
 	add_child(Gear.new().setup(Vector2(cx, cy), r, spd))
-	grapple_rects.append(Rect2(cx - r, cy - r, r * 2, r * 2))
-	dynamic_holds.append(Rect2(cx - r, cy - r, r * 2, r * 2))
 	_decor_at(cy).pipe(Vector2(cx, cy), Vector2(cx + (1 if cx < 800 else -1) * 900, cy), 16.0, Color(0.1, 0.08, 0.07))
 
 
+## A moving steel platform. The only moving hold, so used sparingly.
 func mover(a: Vector2, b: Vector2, w: float, period: float, phase := 0.0) -> void:
 	add_child(Mover.new().setup(a, b, Vector2(w, 18), period, phase))
 	grapple_rects.append(Rect2(a - Vector2(w * 0.5, 9), Vector2(w, 18)).merge(Rect2(b - Vector2(w * 0.5, 9), Vector2(w, 18))))
@@ -99,18 +106,14 @@ func mover(a: Vector2, b: Vector2, w: float, period: float, phase := 0.0) -> voi
 	_decor_at(a.y).pipe(a, b, 4.0, Color(0.12, 0.1, 0.09))
 
 
+## Hazard: a ram. Not a hold.
 func piston(base: Vector2, dir: Vector2, stroke: float, head_w: float, wait: float, hold: float, phase := 0.0) -> void:
 	add_child(Piston.new().setup(base, dir, stroke, head_w, wait, hold, phase))
-	var tip := base + dir.normalized() * (stroke + 33.0)
-	grapple_rects.append(Rect2(tip - Vector2(head_w, head_w) * 0.5, Vector2(head_w, head_w)))
-	dynamic_holds.append(Rect2(base, Vector2.ZERO).expand(tip).grow(head_w * 0.4))
 
 
+## Hazard: a swinging chain and weight. Not a hold.
 func chain(pivot: Vector2, length: float, amp: float, period: float, phase := 0.0) -> void:
 	add_child(ChainPendulum.new().setup(pivot, length, amp, period, phase))
-	var reach := sin(amp) * length
-	grapple_rects.append(Rect2(pivot.x - reach, pivot.y, reach * 2.0, length))
-	dynamic_holds.append(grapple_rects.back())
 
 
 func vent(x1: float, x2: float, base_y: float, h: float, on: float, off: float, phase := 0.0) -> void:
@@ -118,11 +121,26 @@ func vent(x1: float, x2: float, base_y: float, h: float, on: float, off: float, 
 	lamp(Vector2((x1 + x2) * 0.5, base_y - 10), Color(1.0, 0.4, 0.1), 140.0, 0.25, false)
 
 
+## A vent mounted on a wall or ceiling, blowing along `dir`.
+func vent_dir(mount: Vector2, dir: Vector2, w: float, length: float, on: float, off: float, phase := 0.0) -> void:
+	add_child(HeatVent.new().setup_dir(mount, dir, w, length, on, off, phase))
+	lamp(mount + dir * 12.0, Color(1.0, 0.4, 0.1), 130.0, 0.25, false)
+
+
 func crumble(cx: float, top: float, w: float) -> void:
 	add_child(CrumblePlatform.new().setup(cx, top, w))
-	grapple_rects.append(Rect2(cx - w * 0.5, top, w, 14))
-	dynamic_holds.append(grapple_rects.back())
-	stand_tops.append(grapple_rects.back())
+	var r := Rect2(cx - w * 0.5, top, w, 14)
+	grapple_rects.append(r)
+	dynamic_holds.append(r)
+	stand_tops.append(r)
+	crumble_tops.append(r)
+
+
+## A load cell on `plate`, opening the shutter `shut` in a barrier above it.
+func gate(plate: Rect2, shut: Rect2) -> void:
+	add_child(LoadGate.new().setup(plate, shut))
+	gate_rects.append(shut)
+	stand_tops.append(plate)
 
 
 func debris(x: float, y: float, imin: float, imax: float) -> void:
@@ -144,10 +162,7 @@ func _decor_at(y: float) -> Decor:
 ## ---------------------------------------------------------------- the shell
 
 func _shell() -> void:
-	# bedrock floor, with a counterweight pit at x 1140..1250
-	_mass(0, 0, 1140, 300, Block.Mat.RUST)
-	_mass(1250, 0, W, 300, Block.Mat.RUST)
-	_mass(1140, 120, 1250, 300, Block.Mat.RUST)
+	_mass(0, 0, W, 300, Block.Mat.RUST)
 	# outer walls, full height
 	_mass(0, TOP, WALL, 0, Block.Mat.STONE)
 	_mass(W - WALL, TOP, W, 0, Block.Mat.STONE)
@@ -159,148 +174,151 @@ func _shell() -> void:
 
 
 ## ---------------------------------------------------------------- 1. SCRAPYARD
+## Teaches the hook, then the load cell: carry a crate up from the floor to open the gate.
 
 func _scrapyard() -> void:
 	var d := decor_by_zone[0]
 	d.heap(Vector2(180, 0), 220, 70, 3)
-	d.heap(Vector2(760, 0), 260, 90, 7)
-	d.heap(Vector2(1000, -930), 300, 60, 11)
+	d.heap(Vector2(900, 0), 300, 90, 7)
+	d.heap(Vector2(1000, -1500), 300, 60, 11)
 	d.sign_text(Vector2(110, -330), "SECTOR 01 / SCRAP RECLAIM", 26)
-	d.sign_text(Vector2(110, -300), "STEEL HOLDS. RUST DOES NOT.", 18, Color(0.55, 0.85, 1.0, 0.45))
-	d.pipe(Vector2(60, -520), Vector2(1540, -560), 22)
-	d.pipe(Vector2(60, -1300), Vector2(700, -1260), 14)
-	d.cable(Vector2(300, -1000), Vector2(1200, -1100), 120)
-	d.cable(Vector2(100, -1700), Vector2(900, -1650), 160)
+	d.sign_text(Vector2(110, -300), "STEEL HOLDS. RUST DOES NOT. RED HURTS.", 18, Color(0.55, 0.85, 1.0, 0.45))
+	d.sign_text(Vector2(90, -140), "LOADS OPEN GATES.  [E] LIFT  /  SET DOWN", 16, Color(0.9, 0.7, 0.3, 0.55))
+	d.pipe(Vector2(60, -560), Vector2(1540, -600), 22)
+	d.pipe(Vector2(60, -1350), Vector2(700, -1310), 14)
+	d.cable(Vector2(300, -1150), Vector2(1200, -1250), 120)
+	d.cable(Vector2(100, -1750), Vector2(900, -1700), 160)
 
-	# small solid scrap mounds on the floor (rust)
 	rust(560, -26, 700, 26)
-	rust(1440, -40, 1540, 40)
+	crate(Vector2(200, -20))
+	crate(Vector2(1000, -20))
 
-	# tutorial: first girders
+	# first girders, then a ledge with a load cell under a shuttered barrier
 	steel(380, -250, 170)
 	steel(720, -470, 150)
 	steel(430, -700, 150)
-	steel(560, -965, 120)
+	bolt(330, -900)
+	rust(WALL, -840, 300, 30)
+	gate(Rect2(100, -848, 130, 8), Rect2(130, -1000, 170, 40))
+	rust(WALL, -1000, 130, 40)
+	rust(300, -1000, W - WALL, 40)             # the barrier: the only way on is through the shutter
+	d.sign_text(Vector2(320, -870), "LOAD CELL", 16, Color(0.9, 0.7, 0.3, 0.6))
+	bolt(220, -1075)
 	lamp(Vector2(380, -300), Color(0.6, 0.85, 1.0), 200.0)
 	lamp(Vector2(720, -520), Color(0.6, 0.85, 1.0), 160.0)
+	lamp(Vector2(200, -900), Color(1.0, 0.7, 0.35), 150.0, 0.2)
 
-	# counterweight lift (optional route teaching weight): stand on the platform,
-	# throw the crate into the basket, ride up.
-	crate(Vector2(1110, -20))
-	add_child(CounterweightLift.new().setup(Rect2(1300, -14, 110, 14), Rect2(1150, -40, 90, 56), 600.0, 60.0, 2.5))
-	steel(1195, -250, 100)                   # always a way out of the pit
-	rust(1410, -612, W - WALL, 40)          # lift landing
-	steel(1380, -880, 110)
-	d.sign_text(Vector2(1150, -170), "LOAD BASKET", 16, Color(0.9, 0.7, 0.3, 0.55))
-	lamp(Vector2(1460, -660), Color(1.0, 0.7, 0.35), 150.0, 0.2)
+	steel(460, -1290, 130)
+	steel(770, -1470, 120)
+	oil(940, -1500, 1240, 20)                  # slick catch ledge
+	bolt(980, -1620)
+	steel(1090, -1740, 130)
+	bolt(850, -1930)
+	steel(560, -2110, 130)
+	lamp(Vector2(980, -1290), Color(0.6, 0.85, 1.0), 170.0)
+	lamp(Vector2(1150, -1650), Color(0.6, 0.85, 1.0), 150.0, 0.3)
 
-	# rest ledge 1 (catches most early falls)
-	rust(700, -930, 1250, 40)
-	steel(980, -1190, 160)
-	steel(1320, -1420, 140)
-	oil(1000, -1560, 1300, 20)               # slick landing: momentum carries you off
-	steel(800, -1700, 150)
-	steel(560, -1930, 140)
-	steel(800, -2150, 140)
-	rust(990, -2290, 1040, 14)               # narrow ledge
-	lamp(Vector2(980, -1240), Color(0.6, 0.85, 1.0), 170.0)
-	lamp(Vector2(1150, -1600), Color(0.6, 0.85, 1.0), 150.0, 0.3)
-
-	# rest ledge 2, against the left wall, with a spare crate.
-	# Swing off the girder above it and drop on; climb out via the girder beside the furnace floor.
+	# rest ledge 2, against the left wall, with the crate the Engine Room gate needs
 	rust(WALL, -2240, 360, 50)
-	crate(Vector2(200, -2260))
+	crate(Vector2(200, -2262))
+	d.sign_text(Vector2(75, -2300), "TAKE ONE. THE GATE UPSTAIRS NEEDS A LOAD.", 14, Color(0.9, 0.7, 0.3, 0.6))
 	steel(520, -2380, 140)
-	steel(430, -2680, 120)                   # hangs past the furnace floor: swing right onto it
-	lamp(Vector2(250, -2300), Color(1.0, 0.65, 0.3), 180.0, 0.15)
+	steel(430, -2680, 120)                     # hangs past the furnace floor: swing right onto it
+	lamp(Vector2(250, -2310), Color(1.0, 0.65, 0.3), 180.0, 0.15)
 
 
 ## ---------------------------------------------------------------- 2. FURNACE
+## Vents everywhere: up, sideways off the walls, and down from the ceiling.
 
 func _furnace() -> void:
 	var d := decor_by_zone[1]
-	d.sign_text(Vector2(110, -2700), "SECTOR 02 / SMELT LINE", 26, Color(1.0, 0.6, 0.25, 0.5))
-	d.sign_text(Vector2(110, -2672), "VENTS LIFT THE LIGHT. HEAVY LOADS SINK.", 18, Color(1.0, 0.75, 0.4, 0.45))
+	d.sign_text(Vector2(110, -2900), "SECTOR 02 / SMELT LINE", 26, Color(1.0, 0.6, 0.25, 0.5))
+	d.sign_text(Vector2(110, -2872), "VENTS BLOW THE LIGHT AROUND. HEAVY LOADS HOLD YOU DOWN.", 18, Color(1.0, 0.75, 0.4, 0.45))
 	d.pipe(Vector2(60, -3000), Vector2(1540, -2950), 30, Color(0.18, 0.08, 0.04))
 	d.pipe(Vector2(60, -4100), Vector2(1540, -4180), 26, Color(0.18, 0.08, 0.04))
 	d.pipe(Vector2(1450, -2400), Vector2(1450, -5000), 18, Color(0.16, 0.07, 0.04))
 
 	hot(560, -2560, 1290, 40)
 	vent(1140, 1250, -2560, 540, 1.8, 2.6)
-	steel(1110, -3030, 130)
 	steel(830, -2800, 120)
-	gear(700, -3120, 120, 0.5)
-	steel(1250, -3270, 120)
-	mover(Vector2(480, -3420), Vector2(1100, -3420), 150, 7.0)
-	lamp(Vector2(700, -3120), Color(1.0, 0.5, 0.2), 260.0, 0.1, false)
+	steel(1110, -3030, 130)
+	vent_dir(Vector2(W - WALL, -3150), Vector2.LEFT, 90, 650, 1.6, 2.4, 0.3)
+	steel(1250, -3290, 120)
+	steel(940, -3480, 110)
+	bolt(660, -3600)
+	lamp(Vector2(700, -3150), Color(1.0, 0.5, 0.2), 240.0, 0.1, false)
 
-	# rest ledge
-	hot(1150, -3640, W - WALL, 40)
+	# left rest ledge with an up-vent, then a down-vent over the climb out of it
 	hot(300, -3560, 520, 30)
 	vent(360, 460, -3560, 500, 1.6, 2.8, 0.5)
-	gear(950, -3880, 140, -0.7)
-	mover(Vector2(520, -3820), Vector2(520, -4180), 130, 6.0, 0.25)
-	steel(240, -4250, 120)
-	lamp(Vector2(1300, -3700), Color(1.0, 0.45, 0.15), 220.0, 0.2)
+	gear(960, -3880, 140, -0.7)
+	bolt(380, -3800)
+	rust(350, -4180, 490, 30)
+	vent_dir(Vector2(420, -4150), Vector2.DOWN, 100, 350, 1.5, 2.5, 0.1)
+	steel(170, -4010, 110)
+	steel(300, -4260, 120)
+	lamp(Vector2(250, -3620), Color(1.0, 0.45, 0.15), 200.0, 0.2)
 
 	hot(580, -4300, 800, 30)
 	vent(640, 740, -4300, 540, 1.7, 2.5, 0.2)
-	steel(520, -4500, 120)
+	steel(500, -4480, 120)
+	vent_dir(Vector2(WALL, -4650), Vector2.RIGHT, 90, 700, 1.6, 2.6, 0.6)
 	steel(940, -4580, 140)
-	gear(900, -4790, 100, 0.9)
-	steel(980, -5150, 120)                   # beside the engine-room ledge: swing right onto it
+	gear(620, -4850, 90, 1.0)
+	bolt(1100, -4800)
+	vent_dir(Vector2(1180, -4950), Vector2.DOWN, 100, 420, 1.4, 2.6, 0.2)
+	bolt(880, -4980)
+	steel(960, -5180, 120)                     # beside the engine-room ledge: swing right onto it
 	lamp(Vector2(690, -4400), Color(1.0, 0.45, 0.15), 200.0, 0.2)
 
-	# furnace mouths (visual hot glows on the walls)
 	for y in [-2900.0, -3500.0, -4200.0, -4700.0]:
 		lamp(Vector2(70, y), Color(1.0, 0.35, 0.08), 300.0, 0.15, false)
 		lamp(Vector2(1530, y - 250), Color(1.0, 0.35, 0.08), 280.0, 0.15, false)
 
 
 ## ---------------------------------------------------------------- 3. ENGINE ROOM
+## A barrier with a load cell right at the entrance: no crate, no way up.
 
 func _engine_room() -> void:
 	var d := decor_by_zone[2]
 	d.sign_text(Vector2(1110, -5060), "SECTOR 03 / PRIME MOVER", 26, Color(1.0, 0.75, 0.35, 0.5))
-	d.sign_text(Vector2(1110, -5034), "THE DRUM IS THE KEY.", 18, Color(1.0, 0.8, 0.45, 0.45))
+	d.sign_text(Vector2(1110, -5034), "LOAD CELL BELOW THE GATE. NO LOAD, NO WAY UP.", 16, Color(1.0, 0.8, 0.45, 0.5))
 	d.pipe(Vector2(60, -5450), Vector2(1540, -5400), 20)
 	d.pipe(Vector2(60, -6600), Vector2(1540, -6650), 28)
 	d.cable(Vector2(200, -7300), Vector2(1400, -7250), 200)
 
 	rust(1050, -5000, W - WALL, 50)
-	chain(Vector2(900, -5600), 300, 0.55, 4.2)
-	steel(480, -5500, 130)
-	steel(700, -5760, 120)
+	gate(Rect2(1380, -5008, 120, 8), Rect2(1180, -5330, 170, 40))
+	steel(1260, -5160, 110)
+	rust(WALL, -5330, 1180, 40)
+	rust(1350, -5330, W - WALL, 40)
+	bolt(1265, -5400)
+	lamp(Vector2(1440, -5060), Color(1.0, 0.75, 0.35), 160.0, 0.1)
 
-	# lift 2: needs the heavy drum in the basket
-	rust(WALL, -5300, 255, 50)
-	rust(345, -5300, 520, 50)
-	crate(Vector2(440, -5322), Crate.Kind.DRUM)
-	add_child(CounterweightLift.new().setup(Rect2(120, -5314, 110, 14), Rect2(260, -5300, 80, 56), 520.0, 50.0, 2.0))
-	rust(240, -5830, 560, 40)
-	lamp(Vector2(300, -5350), Color(1.0, 0.75, 0.35), 160.0, 0.1)
-
-	steel(820, -6050, 120)
-	gear(1150, -6080, 170, 0.45)
-	steel(1350, -6380, 120)
-	chain(Vector2(600, -6560), 280, 0.6, 3.6, 0.3)
-	steel(380, -6700, 120)
-	lamp(Vector2(1150, -6080), Color(1.0, 0.7, 0.3), 300.0, 0.05, false)
+	steel(1000, -5600, 120)
+	chain(Vector2(760, -6050), 330, 0.55, 4.2)
+	bolt(720, -5780)
+	steel(450, -5960, 110)
+	bolt(280, -6200)
+	steel(480, -6420, 110)
+	gear(1000, -6450, 150, 0.5)
+	bolt(740, -6600)
+	bolt(1020, -6700)
+	lamp(Vector2(1000, -6450), Color(1.0, 0.7, 0.3), 300.0, 0.05, false)
 
 	# piston gallery
-	rust(700, -7000, 1100, 50)
-	piston(Vector2(1000, -6950), Vector2.DOWN, 220, 100, 1.8, 0.9)
-	piston(Vector2(780, -6950), Vector2.DOWN, 230, 90, 1.8, 0.9, 0.5)
-	rust(WALL, -6900, 520, 40)
-	steel(300, -7150, 130)
-	steel(620, -7300, 100)
-	chain(Vector2(850, -7480), 300, 0.5, 5.0, 0.1)
-	steel(1250, -7560, 120)
-	piston(Vector2(W - WALL, -7660), Vector2.LEFT, 300, 70, 2.2, 0.6)
+	rust(700, -7080, 1100, 50)
+	piston(Vector2(760, -7030), Vector2.DOWN, 220, 90, 1.8, 0.9)
+	piston(Vector2(900, -7030), Vector2.DOWN, 220, 90, 1.8, 0.9, 0.5)
+	steel(1260, -6850, 110)
+	bolt(1250, -7120)
+	piston(Vector2(W - WALL, -7300), Vector2.LEFT, 300, 70, 2.2, 0.6)
+	steel(1000, -7330, 110)
+	bolt(1150, -7600)
+	bolt(1200, -7900)
+	rust(1250, -7800, W - WALL, 50)
 	lamp(Vector2(400, -6950), Color(1.0, 0.72, 0.3), 170.0, 0.12)
 	lamp(Vector2(1300, -7620), Color(1.0, 0.72, 0.3), 170.0, 0.12)
-
-	rust(1100, -7800, W - WALL, 50)
 
 
 ## ---------------------------------------------------------------- 4. SHAFT
@@ -318,25 +336,25 @@ func _shaft() -> void:
 	bolt(760, -8260)
 	crumble(900, -8460, 90)
 	bolt(720, -8660)
+	rust(1110, -8640, 1180, 14)                # narrow emergency ledges, each with a bolt above
+	bolt(1060, -8860)
 	bolt(900, -8880)
 	steel(1120, -9060, 100)
-	rust(420, -9230, 490, 14)              # narrow emergency ledges
-	rust(1110, -8640, 1180, 14)
+	rust(420, -9230, 490, 14)
+	bolt(560, -9440)
 	bolt(880, -9280)
 	bolt(700, -9500)
+	bolt(900, -9720)
+	bolt(620, -9930)
+	bolt(780, -10140)
+	crumble(920, -10390, 100)
+	bolt(960, -10610)
 	debris(800, -10760, 3.5, 6.0)
 	debris(560, -10760, 4.5, 7.5)
 	# oil-streaked section of wall: no friction if you slam into it
 	_block(Rect2(400, -10100, 20, 500), Block.Mat.OIL)
 	_block(Rect2(1180, -10100, 20, 500), Block.Mat.OIL)
-	bolt(900, -9720)
-	mover(Vector2(540, -9940), Vector2(1040, -9940), 44, 5.0)
-	bolt(720, -10170)
-	crumble(920, -10390, 100)
-	bolt(960, -10610)
-	add_child(WindZone.new().setup(Rect2(420, -10700, 760, 1000), 1150.0))
-	# steel cap on the right wall top: grab its edge to climb out
-	_block(Rect2(1180, -10812, 220, 20), Block.Mat.STEEL)
+	add_child(WindZone.new().setup(Rect2(420, -10800, 760, 1100), 1500.0))
 	for y in [-8300.0, -8900.0, -9500.0, -10100.0, -10600.0]:
 		lamp(Vector2(430, y), Color(0.5, 0.7, 1.0), 140.0, 0.3)
 		lamp(Vector2(1170, y - 300), Color(0.5, 0.7, 1.0), 140.0, 0.3)
@@ -350,21 +368,28 @@ func _core() -> void:
 	d.pipe(Vector2(60, -11900), Vector2(1540, -11850), 24, Color(0.14, 0.06, 0.05))
 	d.cable(Vector2(100, -12500), Vector2(1500, -12450), 260)
 
-	gear(900, -11100, 130, 1.1)
-	piston(Vector2(WALL, -11500), Vector2.RIGHT, 260, 80, 2.0, 0.6)
-	chain(Vector2(500, -11700), 320, 0.7, 3.2)
-	mover(Vector2(1000, -11500), Vector2(1300, -11800), 80, 4.5)
-	hot(1340, -11250, W - WALL, 40)
-	vent(1380, 1480, -11250, 620, 1.4, 2.2)
-	bolt(1150, -12000)
-	gear(800, -12180, 110, -1.3)
-	bolt(450, -12400)
-	mover(Vector2(300, -12500), Vector2(300, -12850), 80, 5.0, 0.5)
-	chain(Vector2(600, -13000), 280, 0.65, 3.5, 0.2)
-	piston(Vector2(W - WALL, -12880), Vector2.RIGHT * -1.0, 340, 80, 1.6, 0.5, 0.3)
-	bolt(900, -12880)
-	bolt(1120, -13050)
-	bolt(1185, -13265)
+	steel(800, -10880, 120)
+	steel(1330, -11040, 120)                   # above the shaft's right wall top
+	steel(260, -11040, 120)                    # and the left one
+	bolt(1040, -11090)
+	gear(560, -11250, 110, 1.1)
+	steel(1180, -11330, 110)
+	hot(1340, -11300, W - WALL, 40)
+	vent(1380, 1480, -11300, 600, 1.4, 2.2)
+	bolt(1420, -11560)
+	steel(1150, -11650, 110)
+	chain(Vector2(560, -12000), 320, 0.7, 3.2)
+	bolt(900, -11850)
+	steel(1150, -12060, 110)
+	rust(820, -12330, 980, 30)
+	vent_dir(Vector2(900, -12300), Vector2.DOWN, 100, 380, 1.5, 2.3, 0.4)
+	bolt(1350, -12280)
+	steel(1100, -12500, 110)
+	gear(700, -12550, 110, -1.3)
+	bolt(1300, -12720)
+	piston(Vector2(W - WALL, -12900), Vector2.LEFT, 340, 80, 1.6, 0.5, 0.3)
+	bolt(1100, -12940)
+	bolt(1230, -13180)
 	# the false summit: a cold furnace housing where the heart used to be. Rest. Then keep going.
 	rust(620, -13200, 1060, 30)
 	d.sign_text(Vector2(640, -13230), "HEART RELOCATED  >>  UP", 18, Color(1.0, 0.65, 0.4, 0.5))
@@ -378,35 +403,39 @@ func _core() -> void:
 
 
 ## ---------------------------------------------------------------- 6. GOVERNOR
-## Gears and chains everywhere, but with girders between them and two ledges to rest on.
-## Every so often the brakes vent smoke and you can only see your own headlamp.
+## Bolts between turning cogs and swinging weights, in smoke.
 
 func _governor() -> void:
 	var d := decor_by_zone[5]
 	d.sign_text(Vector2(1110, -13860), "SECTOR 06 / GOVERNOR", 26, Color(0.85, 1.0, 0.45, 0.5))
 	d.sign_text(Vector2(1110, -13834), "BRAKE VENTS. WHEN IT HISSES, HOLD ON.", 18, Color(0.85, 1.0, 0.5, 0.45))
 	d.pipe(Vector2(60, -14600), Vector2(1540, -14650), 22, Color(0.08, 0.1, 0.05))
-	d.pipe(Vector2(800, -13800), Vector2(800, -16800), 34, Color(0.07, 0.08, 0.05))   # the governor spindle
+	d.pipe(Vector2(800, -13800), Vector2(800, -16800), 34, Color(0.07, 0.08, 0.05))
 	d.cable(Vector2(100, -15900), Vector2(1500, -15850), 240)
 
-	gear(900, -13900, 110, 1.1)
-	bolt(620, -14090)
-	chain(Vector2(380, -14420), 240, 0.7, 3.0)
-	steel(640, -14450, 120)
-	gear(920, -14650, 110, -1.2)
-	bolt(1180, -14830)
-	rust(1260, -15000, W - WALL, 30)         # the only rest ledge in here
-	steel(1000, -15100, 120)
-	mover(Vector2(560, -15300), Vector2(900, -15300), 90, 4.0)
-	bolt(400, -15500)
-	chain(Vector2(640, -15860), 260, 0.75, 2.8)
-	steel(900, -15800, 120)
-	gear(700, -16080, 100, 1.4)
-	bolt(1000, -16250)
-	crumble(1260, -16420, 90)
-	steel(1080, -16580, 120)
+	bolt(780, -13880)
+	gear(1150, -14000, 120, 1.1)
+	steel(560, -14080, 110)
+	bolt(330, -14280)
+	chain(Vector2(650, -14750), 300, 0.6, 3.4)
+	steel(540, -14500, 110)
+	bolt(820, -14650)
+	bolt(1050, -14800)
+	bolt(1220, -15020)
+	rust(1300, -15000, W - WALL, 30)           # the only rest ledge in here
+	bolt(1350, -15260)
+	steel(1080, -15450, 110)
+	mover(Vector2(620, -15560), Vector2(860, -15560), 80, 4.5)
+	bolt(820, -15650)
+	bolt(600, -15820)
+	gear(900, -16000, 100, 1.4)
+	steel(400, -16050, 110)
+	bolt(620, -16260)
+	crumble(880, -16380, 90)
+	bolt(1120, -16520)
 	piston(Vector2(WALL, -16650), Vector2.RIGHT, 260, 70, 1.6, 0.6)
-	bolt(800, -16780)
+	steel(900, -16720, 110)
+	bolt(700, -16920)
 	debris(1100, -16700, 4.0, 7.0)
 	add_child(SmokeZone.new().setup(Rect2(WALL, -16800, W - WALL * 2, 3000), 909))
 	for y in [-14200.0, -15000.0, -15800.0, -16500.0]:
@@ -415,75 +444,86 @@ func _governor() -> void:
 
 
 ## ---------------------------------------------------------------- 7. CROWN
-## The top of the machine: wind, falling scrap, small bolts. Then the Heart, the roof hatch,
-## and outside.
+## The top of the machine: hard gusting wind, falling scrap, smoke, small bolts. The Heart.
 
 func _crown() -> void:
 	var d := decor_by_zone[6]
 	d.sign_text(Vector2(110, -16960), "SECTOR 07 / CROWN", 26, Color(0.8, 0.7, 1.0, 0.5))
-	d.sign_text(Vector2(110, -16934), "ROOF ACCESS ABOVE THE HEART.", 18, Color(0.8, 0.75, 1.0, 0.45))
+	d.sign_text(Vector2(110, -16934), "HIGH WIND. FALLING SCRAP. MIND THE GUSTS.", 18, Color(0.8, 0.75, 1.0, 0.45))
 	d.pipe(Vector2(60, -17700), Vector2(1540, -17650), 18, Color(0.06, 0.05, 0.09))
 	d.cable(Vector2(100, -18600), Vector2(1500, -18650), 300)
 
-	bolt(560, -16990)
-	steel(300, -17080, 100)
-	mover(Vector2(400, -17300), Vector2(750, -17300), 80, 3.6)
-	bolt(980, -17430)
-	rust(1300, -17560, W - WALL, 30)         # the only rest ledge up here
-	bolt(1000, -17700)
-	gear(700, -17900, 100, -1.5)
-	steel(400, -18100, 120)
-	mover(Vector2(700, -18200), Vector2(700, -18500), 80, 4.0)
-	bolt(1000, -18430)
-	piston(Vector2(W - WALL, -18650), Vector2.LEFT, 260, 70, 1.6, 0.6)
-	bolt(1140, -18720)
-	mover(Vector2(1150, -19010), Vector2(800, -19010), 80, 3.4)
+	steel(450, -17100, 100)
+	bolt(300, -17330)
+	bolt(520, -17500)
+	bolt(760, -17620)
+	bolt(1000, -17760)
+	gear(650, -17950, 100, -1.5)
+	bolt(1200, -17950)
+	steel(1000, -18180, 110)
+	bolt(760, -18370)
+	piston(Vector2(W - WALL, -18500), Vector2.LEFT, 260, 70, 1.6, 0.6)
+	bolt(960, -18560)
+	bolt(760, -18750)
+	mover(Vector2(800, -19010), Vector2(1150, -19010), 80, 3.4)
 	bolt(1160, -19280)
-	bolt(1120, -19540)                       # reel up, swing left onto the Heart
-	# the whole Crown: gusting wind, falling scrap, and smoke drifting up from the Governor
-	add_child(WindZone.new().setup(Rect2(WALL, -19800, W - WALL * 2, 3000), 1300.0))
-	add_child(SmokeZone.new().setup(Rect2(WALL, -19800, W - WALL * 2, 3000), 4417))
-	debris(300, -19700, 4.5, 7.0)
-	debris(560, -19700, 3.5, 6.0)
-	debris(1000, -19750, 3.0, 5.0)
-	debris(1250, -19700, 3.5, 6.0)
-	debris(400, -18900, 4.0, 7.0)
-	# the Heart of the Hollow: last ledge before the roof
+	bolt(1120, -19540)                         # reel up, swing left onto the Heart
+	add_child(WindZone.new().setup(Rect2(WALL, -20000, W - WALL * 2, 3200), 1750.0))
+	add_child(SmokeZone.new().setup(Rect2(WALL, -20000, W - WALL * 2, 3200), 4417))
+	debris(300, -19950, 4.5, 7.0)
+	debris(560, -19950, 3.5, 6.0)
+	debris(1000, -19950, 3.0, 5.0)
+	debris(1250, -19950, 3.5, 6.0)
+	debris(400, -18600, 4.0, 7.0)
+	debris(1100, -18300, 4.0, 7.0)
+	# the Heart of the Hollow
 	_block(Rect2(620, -19400, 440, 30), Block.Mat.BRASS)
 	lamp(Vector2(840, -19500), Color(1.0, 0.7, 0.4), 420.0, 0.05, false)
-	# roof hatch: up through the chimney in the roof slab, out onto the roof
 	bolt(840, -19660)
-	bolt(840, -19900)
-	_block(Rect2(705, -20140, 270, 16), Block.Mat.STEEL)   # the hatch lid, propped open over the hole
-	_block(Rect2(712, -20124, 8, 124), Block.Mat.RUST)     # its props, standing on the roof
-	_block(Rect2(960, -20124, 8, 124), Block.Mat.RUST)
-	d.sign_text(Vector2(700, -19690), "ROOF HATCH", 18, Color(0.8, 0.75, 1.0, 0.6))
-	lamp(Vector2(840, -19780), Color(0.75, 0.8, 1.0), 180.0, 0.1)
 	for y in [-17200.0, -17900.0, -18600.0, -19300.0]:
 		lamp(Vector2(80, y), Color(0.75, 0.65, 1.0), 200.0, 0.4)
 		lamp(Vector2(1520, y - 250), Color(0.75, 0.65, 1.0), 200.0, 0.4)
 
-## ---------------------------------------------------------------- self-check
 
-## Returns a list of holds that have no other hold/ledge above them within rope range.
-func reachability_report(max_gap := 335.0) -> Array:
-	var issues := []
-	for r in grapple_rects:
-		if r.position.y < Zones.SUMMIT_Y + 200.0:
-			continue
-		var ok := false
-		for o in grapple_rects:
-			if o == r or o.position.y >= r.position.y - 20.0:
-				continue
-			if _rect_dist(r, o) <= max_gap:
-				ok = true
-				break
-		if not ok:
-			issues.append(r)
-	return issues
+## ---------------------------------------------------------------- 8. RAFTERS
+## Rotten catwalks under the roof. Nearly every hold gives way: stand or hang too long and
+## it drops. Keep moving. Then up the hatch and out.
 
+func _rafters() -> void:
+	var d := decor_by_zone[7]
+	d.sign_text(Vector2(110, -20060), "SECTOR 08 / RAFTERS", 26, Color(0.9, 0.75, 0.55, 0.5))
+	d.sign_text(Vector2(110, -20034), "CONDEMNED. NOTHING UP HERE WILL HOLD FOR LONG.", 18, Color(0.9, 0.75, 0.55, 0.45))
+	d.pipe(Vector2(60, -21100), Vector2(1540, -21150), 16, Color(0.09, 0.07, 0.05))
+	d.cable(Vector2(100, -21900), Vector2(1500, -21850), 220)
+	d.cable(Vector2(100, -22500), Vector2(1500, -22560), 180)
 
-func _rect_dist(a: Rect2, b: Rect2) -> float:
-	var dx := maxf(0.0, maxf(a.position.x - b.end.x, b.position.x - a.end.x))
-	var dy := maxf(0.0, maxf(a.position.y - b.end.y, b.position.y - a.end.y))
-	return sqrt(dx * dx + dy * dy)
+	crumble(620, -19880, 100)
+	crumble(380, -20080, 100)
+	bolt(560, -20300)
+	crumble(830, -20400, 110)
+	crumble(1100, -20560, 100)
+	crumble(1330, -20760, 100)
+	bolt(1120, -20960)
+	crumble(860, -21080, 110)
+	crumble(600, -21250, 100)
+	crumble(350, -21430, 100)
+	steel(500, -21680, 110)                    # the one sound beam
+	crumble(760, -21820, 100)
+	crumble(1020, -21990, 100)
+	bolt(1280, -22160)
+	crumble(1060, -22360, 100)
+	crumble(800, -22530, 100)
+	# roof hatch: up through the chimney in the roof slab, out onto the roof
+	bolt(840, -22660)
+	bolt(840, -22900)
+	_block(Rect2(705, -23140, 270, 16), Block.Mat.STEEL)   # the hatch lid, propped open over the hole
+	_block(Rect2(712, -23124, 8, 124), Block.Mat.RUST)     # its props, standing on the roof
+	_block(Rect2(960, -23124, 8, 124), Block.Mat.RUST)
+	d.sign_text(Vector2(700, -22690), "ROOF HATCH", 18, Color(0.8, 0.75, 1.0, 0.6))
+	debris(400, -22780, 4.0, 7.0)
+	debris(1150, -22780, 3.5, 6.0)
+	debris(800, -22780, 5.0, 8.0)
+	lamp(Vector2(840, -22780), Color(0.75, 0.8, 1.0), 180.0, 0.1)
+	for y in [-20300.0, -21000.0, -21700.0, -22400.0]:
+		lamp(Vector2(80, y), Color(0.95, 0.75, 0.5), 180.0, 0.45)
+		lamp(Vector2(1520, y - 250), Color(0.95, 0.75, 0.5), 180.0, 0.45)

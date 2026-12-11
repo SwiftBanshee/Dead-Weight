@@ -25,7 +25,7 @@ func _ready() -> void:
 		var els := []
 		var f: float = L.f
 		var y := 600.0 * f
-		var top := -20500.0 * f
+		var top := (Zones.SUMMIT_Y - 500.0) * f
 		while y > top:
 			var world_y := y / f
 			var zone := Zones.index_at(world_y)
@@ -73,7 +73,7 @@ func _draw() -> void:
 	if y < -10000.0:
 		var k := clampf((-10000.0 - y) / 2500.0, 0.0, 1.0)
 		var beat := 0.5 + 0.5 * pow(absf(sin(time * 1.3)), 6.0)
-		var core_screen := center + (Vector2(800, -19500) - cam_pos) * 0.08
+		var core_screen := center + (Vector2(800, -19400) - cam_pos) * 0.08
 		draw_circle(core_screen, 320.0, Color(1.0, 0.55, 0.25, 0.05 * k * (0.6 + beat)))
 		draw_circle(core_screen, 160.0, Color(1.0, 0.75, 0.4, 0.07 * k * (0.6 + beat)))
 	for li in LAYERS.size():
@@ -91,14 +91,14 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(fog.r, fog.g, fog.b, 0.06))
 		if li == 0:
 			_draw_rays(vp, accent)
-	var out_k := clampf((-19950.0 - cam_pos.y) / 250.0, 0.0, 1.0)
+	var out_k := clampf((Zones.SUMMIT_Y + 50.0 - cam_pos.y) / 250.0, 0.0, 1.0)
 	if out_k > 0.0:
 		_draw_outside(vp, center, out_k)
 
 
 ## Above the roof: open sky, a far horizon, other machines in the distance, and the sun.
 func _draw_outside(vp: Vector2, center: Vector2, k: float) -> void:
-	var hy := center.y + (-20060.0 - cam_pos.y) * 0.35 * cam_zoom
+	var hy := center.y + (Zones.SUMMIT_Y - 60.0 - cam_pos.y) * 0.35 * cam_zoom
 	var d := dawn
 	var top := Color(0.03, 0.04, 0.1).lerp(Color(0.24, 0.36, 0.6), d)
 	var mid := Color(0.08, 0.07, 0.16).lerp(Color(0.62, 0.48, 0.55), d)

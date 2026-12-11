@@ -82,6 +82,7 @@ var _impact_cooldown := 0.0
 
 # visual state (read by the drawing code)
 var lean := 0.0
+var wind_lean := 0.0          # -1..1 gust felt this frame (set by main), decays on its own
 var leg_swing := 0.0
 var _leg_vel := 0.0
 var walk_phase := 0.0
@@ -669,6 +670,9 @@ func _update_visual_state(delta: float) -> void:
 		var aim_dx := aim_world.x - global_position.x
 		if grounded and absf(v.x) < 15.0 and absf(aim_dx) > 4.0:
 			facing = signf(aim_dx)
+	# bend against a gust, and flutter with it
+	target_lean -= wind_lean * 0.28 + sin(Time.get_ticks_msec() * 0.03) * 0.04 * absf(wind_lean)
+	wind_lean = move_toward(wind_lean, 0.0, delta * 2.0)
 	lean = lerp_angle(lean, target_lean, 1.0 - exp(-12.0 * delta))
 	# legs: damped spring lagging behind body acceleration
 	var accel_push := -v.x / 600.0

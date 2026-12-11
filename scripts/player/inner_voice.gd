@@ -36,6 +36,10 @@ const POOLS := {
 	"zone_4": ["The Core. I can hear it beating."],
 	"zone_5": ["Nothing in here holds still. Of course it doesn't."],
 	"zone_6": ["The Crown. Nobody comes up here. Nobody should."],
+	"zone_7": ["The rafters. That wood's older than the steel. Don't trust it."],
+	"gate": ["Load cell. Set the crate on it and the gate should slide.", "Put the weight on the plate. Then up."],
+	"gate_nocrate": ["Gate's shut. It wants a load on that plate.", "No crate. ...I left it down in the scrapyard, didn't I."],
+	"crumble": ["It's going! Move!", "Don't stop on the rotten ones."],
 	"amb_0": ["Somebody built all this. Then everybody left.", "All this scrap used to be the top of something.",
 		"The cranes stopped years ago. The machine didn't.", "Rust everywhere. Even in my teeth."],
 	"amb_1": ["Too hot to think. Good. Thinking slows me down.", "The vents breathe like something asleep.",
@@ -50,11 +54,13 @@ const POOLS := {
 		"One clean grab. That's all I need.", "If I miss here, I'm back in the Core."],
 	"amb_6": ["Cold up here. The machine's warmth stops below.", "The wind wants me off this thing.",
 		"I can see the whole Hollow from here. Don't.", "Every bolt up here is older than the furnace."],
+	"amb_7": ["Keep moving. Nothing up here holds.", "I can smell outside. Rain. Grass.",
+		"Each plank creaks a little longer than the last one.", "Almost out. Don't get careless now."],
 }
 
 ## events that may cut the idle-thought queue and speak soon after another line
 const IMPORTANT := ["start", "continue", "first_steel", "first_brake", "fall_big", "fall_small",
-	"recover", "summit", "zone_1", "zone_2", "zone_3", "zone_4", "zone_5", "zone_6", "smoke", "new_best", "brake_rip", "pickup_heavy"]
+	"recover", "summit", "zone_1", "zone_2", "zone_3", "zone_4", "zone_5", "zone_6", "zone_7", "gate", "gate_nocrate", "crumble", "smoke", "new_best", "brake_rip", "pickup_heavy"]
 
 const CHARS_PER_S := 34.0
 
@@ -75,6 +81,7 @@ var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
+	add_to_group("inner_voice")
 	_rng.randomize()
 	reset()
 

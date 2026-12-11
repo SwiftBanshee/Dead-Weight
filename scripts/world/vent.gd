@@ -1,7 +1,8 @@
 class_name HeatVent
 extends Node2D
-## Periodic upward blast of superheated air. Force is fixed, so a heavier
-## climber is lifted less: drop your load to ride it, carry one to resist it.
+## Periodic blast of superheated air, up, sideways or down. Force is fixed, so a heavier
+## climber is moved less: drop your load to ride it, carry one to resist it.
+## Everything is built in the vent's local frame (local up = blast direction).
 
 const FORCE := 3900.0
 const WARN_TIME := 0.8
@@ -11,6 +12,7 @@ var height := 500.0
 var on_time := 1.8
 var off_time := 2.4
 var phase := 0.0
+var dir := Vector2.UP
 var _t := 0.0
 var blasting := false
 var warning := false
@@ -29,6 +31,19 @@ func setup(x1: float, x2: float, base_y: float, h: float, on: float, off: float,
 	return self
 
 
+## A vent mounted anywhere, blowing along `direction` for `length` px.
+func setup_dir(mount: Vector2, direction: Vector2, w: float, length: float, on: float, off: float, ph := 0.0) -> HeatVent:
+	position = mount
+	dir = direction.normalized()
+	rotation = atan2(dir.x, -dir.y)
+	width = w
+	height = length
+	on_time = on
+	off_time = off
+	phase = ph
+	return self
+
+
 func _ready() -> void:
 	z_index = 3
 	_t = phase * (on_time + off_time)
@@ -40,7 +55,7 @@ func _ready() -> void:
 	_steam.emission_rect_extents = Vector2(width * 0.45, 4)
 	_steam.direction = Vector2.UP
 	_steam.spread = 8.0
-	_steam.gravity = Vector2(0, -60)
+	_steam.gravity = Vector2(0, -60) if dir == Vector2.UP else Vector2.ZERO
 	_steam.initial_velocity_min = 120.0
 	_steam.initial_velocity_max = 260.0
 	_steam.scale_amount_min = 3.0
@@ -67,23 +82,31 @@ func _physics_process(delta: float) -> void:
 	if _roar:
 		_roar.volume_db = move_toward(_roar.volume_db, -4.0 if blasting else -60.0, delta * 120.0)
 	if blasting:
-		var rect := Rect2(global_position.x - width * 0.5, global_position.y - height, width, height)
 		for p in get_tree().get_nodes_in_group("player"):
-			_push(p, rect)
+			_push(p)
 		for c in get_tree().get_nodes_in_group("crate"):
-			if not c.carried and rect.has_point(c.global_position):
-				c.apply_central_force(Vector2(0, -FORCE * 0.7))
+			if not c.carried and _inside(c.global_position) >= 0.0:
+				c.apply_central_force(dir * FORCE * 0.7)
 	queue_redraw()
 
 
-func _push(p: Player, rect: Rect2) -> void:
-	if not rect.has_point(p.global_position):
+## 0..1 how far along the blast a point is, or -1 if outside it.
+func _inside(gp: Vector2) -> float:
+	var lp := to_local(gp)
+	if absf(lp.x) > width * 0.5 or lp.y > 0.0 or lp.y < -height:
+		return -1.0
+	return -lp.y / height
+
+
+func _push(p: Player) -> void:
+	var h := _inside(p.global_position)
+	if h < 0.0:
 		return
-	# fan-like falloff: weaker near the top and when already rising fast
-	var h := (global_position.y - p.global_position.y) / height
+	# fan-like falloff: weaker at the far end and when already moving fast with the blast
 	var falloff := clampf(1.15 - h, 0.0, 1.0)
-	var rising := clampf(-p.linear_velocity.y / 750.0, 0.0, 1.0)
-	p.add_external_force(Vector2(0, -FORCE * falloff * (1.0 - rising)))
+	var along := clampf(p.linear_velocity.dot(dir) / 750.0, 0.0, 1.0)
+	var k := 1.0 if dir == Vector2.UP else 0.75   # sideways / downward blasts shove, not launch
+	p.add_external_force(dir * FORCE * k * falloff * (1.0 - along))
 
 
 func _draw() -> void:

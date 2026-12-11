@@ -65,6 +65,8 @@ func _physics_process(delta: float) -> void:
 		_load_time += delta * (weight / Player.BASE_MASS)
 		if _load_time > 0.15 and fmod(_load_time, 0.35) < delta * 2.0:
 			Sfx.play_at("clank_small", global_position, -16.0, 0.6)
+		if _load_time > HOLD_TIME * 0.45 and _load_time - delta * (weight / Player.BASE_MASS) <= HOLD_TIME * 0.45:
+			get_tree().call_group("inner_voice", "event", "crumble")
 	else:
 		_load_time = maxf(0.0, _load_time - delta * 0.5)
 	if _load_time >= HOLD_TIME:

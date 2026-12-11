@@ -1,6 +1,7 @@
 class_name Gear
 extends AnimatableBody2D
-## Rotating cog. Solid, grappleable steel: hooking its teeth drags you around with it.
+## Rotating cog. A hazard, not a hold: the hook skids off its greasy teeth, and the teeth
+## shove you off whatever you are hanging from. Painted rust-red with a hazard rim.
 
 var radius := 120.0
 var speed := 0.5   # rad/s
@@ -21,7 +22,7 @@ func _ready() -> void:
 	sync_to_physics = true
 	collision_layer = 1
 	collision_mask = 0
-	set_meta("grapple", true)
+	set_meta("grapple", false)
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.9
 	physics_material_override = pm
@@ -57,16 +58,20 @@ func _physics_process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var body := Color(0.24, 0.27, 0.3)
+	var body := Color(0.34, 0.15, 0.1)
 	draw_colored_polygon(_outline, body)
 	var inner := radius * 0.72
-	draw_circle(Vector2.ZERO, inner, Color(0.19, 0.21, 0.24))
+	draw_circle(Vector2.ZERO, inner, Color(0.26, 0.11, 0.08))
 	# spoke cut-outs
 	var holes := 5 if radius > 90 else 4
 	for i in holes:
 		var a := TAU * float(i) / holes
 		draw_circle(Vector2(cos(a), sin(a)) * inner * 0.58, inner * 0.24, Color(0.05, 0.05, 0.06))
-	draw_circle(Vector2.ZERO, radius * 0.2, Color(0.32, 0.36, 0.4))
+	draw_circle(Vector2.ZERO, radius * 0.2, Color(0.45, 0.22, 0.12))
+	# hazard chevrons on the rim
+	for i in 8:
+		var a0 := TAU * float(i) / 8.0
+		draw_arc(Vector2.ZERO, inner * 0.92, a0, a0 + 0.22, 6, Color(0.95, 0.7, 0.1, 0.7), 4.0, true)
 	draw_circle(Vector2.ZERO, radius * 0.08, Color(0.08, 0.08, 0.09))
 	for i in 6:
 		var a := TAU * float(i) / 6.0
@@ -74,6 +79,6 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, inner, 0, TAU, 40, Color(0.12, 0.13, 0.15), 2.0, true)
 	var loop := _outline.duplicate()
 	loop.append(_outline[0])
-	draw_polyline(loop, Color(0.55, 0.92, 1.0, 0.75), 1.2, true)
+	draw_polyline(loop, Color(1.0, 0.42, 0.2, 0.7), 1.2, true)
 	# rust stain
 	draw_circle(Vector2(radius * 0.3, radius * 0.4), radius * 0.12, Color(0.42, 0.2, 0.08, 0.35))

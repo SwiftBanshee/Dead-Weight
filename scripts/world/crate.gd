@@ -1,7 +1,7 @@
 class_name Crate
 extends RigidBody2D
-## Liftable load. Carrying it adds its mass to the worker; throwing it
-## gives the worker a recoil kick; dropping it in a basket drives counterweights.
+## Liftable load. Carrying it adds its mass to the worker; throwing it gives the worker a
+## recoil kick; setting it on a load cell opens that cell's gate.
 
 enum Kind { CRATE, DRUM }
 
@@ -11,6 +11,7 @@ var carried := false
 var home := Vector2.ZERO
 var half := Vector2(9, 9)
 var _idle_far := 0.0
+var _plate_t := 0.0
 var _hit_cd := 0.0
 var _carrier: Node = null
 
@@ -78,6 +79,11 @@ func release(pos: Vector2, vel: Vector2, carrier: Node) -> void:
 	Sfx.play_at("throw", pos, -6.0)
 
 
+## Called every tick by a load cell the crate is resting on: it stays put.
+func pin_to_plate() -> void:
+	_plate_t = 0.25
+
+
 func respawn_home() -> void:
 	if carried:
 		return
@@ -94,11 +100,17 @@ func _physics_process(delta: float) -> void:
 	_hit_cd = maxf(0.0, _hit_cd - delta)
 	if carried:
 		return
-	# A load lost far from where it belongs, and lying still, is returned to its rack
-	# so counterweight puzzles can never become unsolvable.
-	if global_position.distance_to(home) > 700.0 and linear_velocity.length() < 20.0:
+	_plate_t = maxf(0.0, _plate_t - delta)
+	# A load that is lost (lying still, far from its rack and far from the worker) goes back
+	# to its rack, so a gate can never become impossible to open. A load you are working
+	# with, or one sitting on a load cell, is left alone.
+	var near_worker := false
+	for p in get_tree().get_nodes_in_group("player"):
+		if p.global_position.distance_to(global_position) < 650.0:
+			near_worker = true
+	if _plate_t <= 0.0 and not near_worker and global_position.distance_to(home) > 700.0 and linear_velocity.length() < 20.0:
 		_idle_far += delta
-		if _idle_far > 6.0:
+		if _idle_far > 8.0:
 			_idle_far = 0.0
 			respawn_home()
 	else:

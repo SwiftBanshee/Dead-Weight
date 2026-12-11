@@ -1,7 +1,7 @@
 class_name Piston
 extends Node2D
 ## Hydraulic ram: waits, slams out fast, holds, retracts slowly.
-## The steel head is grappleable, so a retracting piston can yank you along.
+## A hazard, not a hold: the head is greased and slams anything in its way.
 
 var dir := Vector2.DOWN
 var stroke := 200.0
@@ -39,7 +39,7 @@ func _ready() -> void:
 	head.sync_to_physics = true
 	head.collision_layer = 1
 	head.collision_mask = 0
-	head.set_meta("grapple", true)
+	head.set_meta("grapple", false)
 	var cs := CollisionShape2D.new()
 	var rs := RectangleShape2D.new()
 	var horizontal := absf(dir.x) > 0.5
@@ -96,10 +96,10 @@ func _draw() -> void:
 	# head
 	var hs := Vector2(head_size.y, head_size.x) if horizontal else Vector2(head_size.x, head_size.y)
 	var hr := Rect2(tip - hs * 0.5, hs)
-	draw_rect(hr, Color(0.26, 0.31, 0.36))
+	draw_rect(hr, Color(0.34, 0.15, 0.1))
 	var stripe_c := Color(0.85, 0.62, 0.1, 0.85)
 	var front := tip + dir * (head_size.y * 0.5 - 4.0)
 	draw_line(front - perp * head_size.x * 0.5, front + perp * head_size.x * 0.5, stripe_c, 6.0)
-	draw_rect(hr, Color(0.55, 0.92, 1.0, 0.8), false, 1.2)
+	draw_rect(hr, Color(1.0, 0.42, 0.2, 0.7), false, 1.2)
 	if _ext > 0.95:
 		draw_rect(hr.grow(2.0), Color(1.0, 0.6, 0.3, 0.25), false, 2.0)
