@@ -404,12 +404,35 @@ func throw_carried() -> void:
 	load_mass = 0.0
 	mass = total_mass()
 	var crate_vel: Vector2 = linear_velocity + dir * (impulse / c.load_mass)
+	# throwing toward a hoist hopper close by lobs the crate on an arc that drops it in
+	var lob := _hopper_lob(release_pos, dir, c)
+	if lob != Vector2.INF:
+		crate_vel = lob
+		impulse = lob.length() * c.load_mass
 	# conservation of momentum: the worker recoils away from the throw
 	var recoil := -dir * (impulse / BASE_MASS)
 	_external_impulse_vel += recoil
 	c.set_carried(false, self)
 	c.release(release_pos, crate_vel, self)
 	thrown.emit(c)
+
+
+## A throw aimed roughly at a nearby hopper: the launch velocity that lands the crate in it.
+func _hopper_lob(from: Vector2, dir: Vector2, c) -> Vector2:
+	var g: float = float(ProjectSettings.get_setting("physics/2d/default_gravity", 980.0)) * c.gravity_scale
+	var best := Vector2.INF
+	var best_d := 240.0
+	for l in get_tree().get_nodes_in_group("lift"):
+		var mouth: Vector2 = l.basket.global_position + Vector2(l.basket_rect.size.x * 0.5, 14.0)
+		var to: Vector2 = mouth - from
+		if to.length() > best_d or to.length() < 8.0:
+			continue
+		if dir.dot(to.normalized()) < 0.6:          # within about 50 degrees of the hopper
+			continue
+		var t := clampf(to.length() / 260.0, 0.3, 0.6)
+		best = Vector2(to.x / t, (to.y - 0.5 * g * t * t) / t)
+		best_d = to.length()
+	return best
 
 
 func _drop_carried_in_place() -> void:
@@ -500,16 +523,11 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 		var load_k := BASE_MASS / m
 		var accel := WALK_ACCEL * (0.12 if slippery else 1.0)
 		var target := input_x * WALK_SPEED * load_k
-		var belt := 0.0
-		if ground_body is Node and (ground_body as Node).has_meta("conveyor"):
-			belt = float((ground_body as Node).get_meta("conveyor"))
 		if input_x != 0.0:
-			v.x = move_toward(v.x, target + belt, accel * dt)
+			v.x = move_toward(v.x, target, accel * dt)
 			# step over a low lip or out of a seam: walking never jams on a small edge
 			if lip != 0.0 and signf(input_x) == lip:
 				v.y = minf(v.y, -75.0)
-		elif belt != 0.0:
-			v.x = move_toward(v.x, belt, accel * dt)
 	else:
 		v.x += input_x * AIR_CONTROL * dt
 

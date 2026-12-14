@@ -1,7 +1,7 @@
 class_name Crate
 extends RigidBody2D
 ## Liftable load. Carrying it adds its mass to the worker; throwing it gives the worker a
-## recoil kick; setting it on a load cell opens that cell's gate.
+## recoil kick. Tossed into a hoist hopper, its weight lifts the hoist deck.
 
 enum Kind { CRATE, DRUM }
 
@@ -79,7 +79,7 @@ func release(pos: Vector2, vel: Vector2, carrier: Node) -> void:
 	Sfx.play_at("throw", pos, -6.0)
 
 
-## Called every tick by a load cell the crate is resting on: it stays put.
+## Called every tick by a hoist hopper the crate is sitting in: it stays put.
 func pin_to_plate() -> void:
 	_plate_t = 0.25
 
@@ -101,16 +101,16 @@ func _physics_process(delta: float) -> void:
 	if carried:
 		return
 	_plate_t = maxf(0.0, _plate_t - delta)
-	# A load that is lost (lying still, far from its rack and far from the worker) goes back
-	# to its rack, so a gate can never become impossible to open. A load you are working
-	# with, or one sitting on a load cell, is left alone.
+	# A load lying still away from its shelf, with the worker not beside it, goes back to its
+	# shelf after a while, so a crate can never be lost somewhere you can't reach. A load in
+	# a hopper, or one you are standing next to, is left alone.
 	var near_worker := false
 	for p in get_tree().get_nodes_in_group("player"):
-		if p.global_position.distance_to(global_position) < 650.0:
+		if p.global_position.distance_to(global_position) < 200.0:
 			near_worker = true
-	if _plate_t <= 0.0 and not near_worker and global_position.distance_to(home) > 700.0 and linear_velocity.length() < 20.0:
+	if _plate_t <= 0.0 and not near_worker and global_position.distance_to(home) > 60.0 and linear_velocity.length() < 20.0:
 		_idle_far += delta
-		if _idle_far > 8.0:
+		if _idle_far > 12.0:
 			_idle_far = 0.0
 			respawn_home()
 	else:
