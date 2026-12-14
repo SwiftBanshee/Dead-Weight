@@ -29,7 +29,7 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if player == null:
 		return
-	var hand := player.global_position + Vector2(0, -6)
+	var hand := player.global_position + player.hand_offset
 	_draw_aim(hand)
 	match player.hook_state:
 		Player.Hook.ATTACHED:

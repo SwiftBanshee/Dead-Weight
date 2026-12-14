@@ -541,31 +541,138 @@ func _find_corner(collider, hit: Vector2, normal: Vector2, p: Vector2, pivot: Ve
 
 ## ------------------------------------------------------------------ visuals
 
-## Ending pose: sat on the roof, legs out, looking at the sunrise.
+## ---- the worker's look: a hi-vis vest over navy overalls, hard hat with a lamp, a winch
+## pack on the back and the hook launcher in hand. Drawn twice: a dark outline pass so the
+## silhouette reads against any wall, then the colours. Feet rest on the bottom of the
+## collision circle; the body stands taller than it (the circle is just the hips and legs).
+
+const C_OUTLINE := Color(0.05, 0.04, 0.04)
+const C_SUIT := Color(0.2, 0.24, 0.33)
+const C_SUIT_BACK := Color(0.14, 0.17, 0.24)
+const C_VEST := Color(0.96, 0.47, 0.1)
+const C_VEST_BACK := Color(0.72, 0.33, 0.07)
+const C_STRIPE := Color(0.86, 0.9, 0.88)
+const C_BOOT := Color(0.24, 0.16, 0.1)
+const C_GLOVE := Color(0.62, 0.5, 0.32)
+const C_SKIN := Color(0.86, 0.67, 0.5)
+const C_HAT := Color(0.98, 0.78, 0.14)
+const C_HAT_DARK := Color(0.78, 0.56, 0.08)
+const C_PACK := Color(0.32, 0.33, 0.35)
+const C_METAL := Color(0.5, 0.53, 0.56)
+
+var hand_offset := Vector2(0, -12)   # where the rope leaves the launcher (rope_view reads it)
+var _ops: Array = []                  # this frame's shapes: [kind, ...]
+
+
+func _seg(a: Vector2, b: Vector2, w: float, c: Color) -> void:
+	_ops.append([0, a, b, w, c])
+
+
+func _poly(pts: PackedVector2Array, c: Color) -> void:
+	_ops.append([1, pts, c])
+
+
+func _dot(p: Vector2, r: float, c: Color) -> void:
+	_ops.append([2, p, r, c])
+
+
+func _detail(a: Vector2, b: Vector2, w: float, c: Color) -> void:
+	_ops.append([3, a, b, w, c])          # no outline: stripes, seams, glints
+
+
+func _flush() -> void:
+	for o in _ops:
+		match int(o[0]):
+			0: draw_line(o[1], o[2], C_OUTLINE, o[3] + 2.0, true)
+			1:
+				var p: PackedVector2Array = o[1]
+				var closed := p.duplicate()
+				closed.append(p[0])
+				draw_polyline(closed, C_OUTLINE, 2.0, true)
+			2: draw_circle(o[1], o[2] + 1.0, C_OUTLINE)
+	for o in _ops:
+		match int(o[0]):
+			0, 3:
+				draw_line(o[1], o[2], o[4], o[3], true)
+				if int(o[0]) == 0:
+					draw_circle(o[1], o[3] * 0.5, o[4])
+					draw_circle(o[2], o[3] * 0.5, o[4])
+			1: draw_colored_polygon(o[1], o[2])
+			2: draw_circle(o[1], o[2], o[3])
+	_ops.clear()
+
+
+## Torso, vest, belt and pack between hip and neck. `up`/`right` give the body's frame.
+func _torso(hip: Vector2, neck: Vector2, up: Vector2, right: Vector2, f: float) -> void:
+	# winch pack on the back, with the rope drum showing
+	var back := -right * f
+	var pc := hip.lerp(neck, 0.55) + back * 4.2
+	_poly(PackedVector2Array([pc - up * 5.0 - back * 1.0, pc - up * 5.0 + back * 3.2,
+		pc + up * 5.0 + back * 3.2, pc + up * 5.0 - back * 1.0]), C_PACK)
+	_dot(pc + back * 1.2, 2.3, C_METAL)
+	_detail(pc + back * 1.2 - up * 1.2, pc + back * 1.2 + up * 1.2, 1.0, Color(0.78, 0.74, 0.66))
+	# overalls under the vest
+	_poly(PackedVector2Array([hip - right * 3.6, hip + right * 3.6, neck + right * 4.4, neck - right * 4.4]), C_SUIT)
+	# the vest
+	var v0 := hip + up * 2.5
+	_poly(PackedVector2Array([v0 - right * 3.9, v0 + right * 3.9, neck + right * 4.6 - up * 0.5, neck - right * 4.6 - up * 0.5]), C_VEST)
+	for k: float in [0.35, 0.68]:
+		var c := v0.lerp(neck, k)
+		_detail(c - right * 4.0, c + right * 4.0, 1.3, C_STRIPE)
+	# belt and buckle
+	_detail(hip + up * 1.6 - right * 3.7, hip + up * 1.6 + right * 3.7, 1.6, Color(0.3, 0.2, 0.12))
+	_detail(hip + up * 1.6 + right * f * 0.8, hip + up * 1.6 + right * f * 2.0, 1.6, Color(0.85, 0.7, 0.35))
+
+
+func _head(neck: Vector2, up: Vector2, right: Vector2, f: float) -> void:
+	var head := neck + up * 4.6
+	_dot(neck + up * 1.2, 2.0, C_SKIN)                       # neck
+	_dot(head, 3.9, C_SKIN)
+	# hard hat: a dome, a brim sticking out front, the lamp on the front of it
+	var dome := PackedVector2Array()
+	for i in 11:
+		var a := PI * float(i) / 10.0
+		dome.append(head + up * 0.6 + (right * cos(a) + up * sin(a)) * 4.6)
+	_poly(dome, C_HAT)
+	_seg(head + up * 0.6 - right * f * 4.4, head + up * 0.6 + right * f * 6.4, 1.6, C_HAT_DARK)
+	_detail(head + up * 3.6 - right * 2.0, head + up * 4.6 + right * 0.6, 1.0, Color(1.0, 0.92, 0.55))   # shine
+	_dot(head + up * 2.4 + right * f * 4.4, 1.5, Color(1.0, 0.97, 0.82))
+	# an eye and a bit of jaw shadow, facing forward
+	_detail(head - up * 0.4 + right * f * 1.9, head - up * 0.4 + right * f * 2.6, 1.1, Color(0.15, 0.1, 0.08))
+	_detail(head - up * 2.8 + right * f * 0.5, head - up * 2.8 + right * f * 2.6, 1.0, Color(0.7, 0.52, 0.38))
+
+
+## The launcher in the hand: a short barrel along `dir`, its hook sitting in the muzzle when loaded.
+func _launcher(hand: Vector2, dir: Vector2, loaded: bool) -> void:
+	_seg(hand - dir * 1.5, hand + dir * 5.5, 3.0, Color(0.26, 0.28, 0.31))
+	_detail(hand + dir * 1.0 + dir.orthogonal() * 1.0, hand + dir * 4.5 + dir.orthogonal() * 1.0, 0.8, C_METAL)
+	if loaded:
+		_detail(hand + dir * 5.5, hand + dir * 7.5, 1.6, Color(0.7, 0.72, 0.74))
+	_dot(hand, 1.9, C_GLOVE)
+
+
+## Ending pose: sat on the roof, legs out, leaning back on one hand, looking at the sunrise.
 func _draw_sitting() -> void:
 	var f := facing
-	var hip := Vector2(0, 7)
-	var neck := hip + Vector2(-f * 1.5, -10)
-	var head := neck + Vector2(0, -4)
-	var suit := Color(0.22, 0.25, 0.3)
-	var dark := Color(0.12, 0.1, 0.1)
-	for k: float in [0.0, 1.5]:
-		var knee := hip + Vector2(f * 5.0, -3.0 + k)
-		var foot := knee + Vector2(f * 4.5, 3.0)
-		draw_line(hip, knee, suit, 2.6, true)
-		draw_line(knee, foot, suit, 2.4, true)
-		draw_line(foot, foot + Vector2(f * 2.0, 0), dark, 2.4, true)
-	draw_colored_polygon(PackedVector2Array([hip + Vector2(-3.4, 0), hip + Vector2(3.4, 0), neck + Vector2(3.8, 0), neck + Vector2(-3.8, 0)]), Color(0.93, 0.45, 0.12))
-	draw_line(neck + Vector2(0, 1), hip + Vector2(f * 6.0, -4.0), suit, 2.2, true)   # arm resting on knee
-	draw_line(neck + Vector2(0, 1), hip + Vector2(-f * 5.0, 1.0), suit, 2.2, true)   # leaning back on a hand
-	draw_circle(head, 3.6, Color(0.86, 0.68, 0.52))
-	var helmet := PackedVector2Array()
-	for i in 9:
-		var a := -PI + PI * float(i) / 8.0
-		helmet.append(head + Vector2(cos(a), sin(a)) * 4.4)
-	draw_colored_polygon(helmet, Color(0.95, 0.76, 0.15))
-	draw_circle(head + Vector2(f * 3.2, -1.6), 1.3, Color(1.0, 0.97, 0.8))
-
+	var up := Vector2(0, -1)
+	var right := Vector2(1, 0)
+	var hip := Vector2(0, 6)
+	var neck := hip + Vector2(-f * 2.0, -12.5)
+	var shoulder := neck + Vector2(0, 1.5)
+	# legs: one knee up, one out flat
+	_seg(hip, hip + Vector2(f * 6.0, -4.5), 3.4, C_SUIT_BACK)
+	_seg(hip + Vector2(f * 6.0, -4.5), hip + Vector2(f * 11.0, 1.5), 3.2, C_SUIT_BACK)
+	_seg(hip + Vector2(f * 11.0, 1.5), hip + Vector2(f * 13.5, 1.5), 3.0, C_BOOT)
+	_seg(shoulder, hip + Vector2(-f * 6.0, 2.0), 2.6, C_SUIT_BACK)      # arm propping it all up
+	_dot(hip + Vector2(-f * 6.0, 2.0), 1.6, C_GLOVE)
+	_torso(hip, neck, (neck - hip).normalized(), (neck - hip).normalized().orthogonal() * -1.0, f)
+	_seg(hip, hip + Vector2(f * 11.5, 0.5), 3.4, C_SUIT)
+	_seg(hip + Vector2(f * 11.5, 0.5), hip + Vector2(f * 14.0, -1.0), 3.0, C_BOOT)
+	_seg(shoulder, hip + Vector2(f * 5.0, -5.5), 2.6, C_SUIT)            # arm resting on the knee
+	_dot(hip + Vector2(f * 5.5, -5.5), 1.6, C_GLOVE)
+	_head(neck, (neck - hip).normalized(), (neck - hip).normalized().orthogonal() * -1.0, f)
+	_flush()
+	hand_offset = hip + Vector2(f * 5.5, -5.5)
 
 func _process(_delta: float) -> void:
 	var aim := (aim_world - global_position)
@@ -579,7 +686,8 @@ func _draw_beam() -> void:
 	if dir.length() < 1.0:
 		return
 	dir = dir.normalized()
-	var o := Vector2(sin(lean), -cos(lean)) * 14.0 + Vector2(0, 3)
+	var up := Vector2(sin(lean), -cos(lean))
+	var o := Vector2(0, RADIUS - 13.0) + up * 19.5 + up.orthogonal() * -facing * 4.4
 	var length := 190.0
 	var a := 0.28
 	var warm := Color(1.0, 0.88, 0.65, 0.13)
@@ -625,50 +733,71 @@ func _draw() -> void:
 	if sitting:
 		_draw_sitting()
 		return
+	var f := facing
 	var up := Vector2(sin(lean), -cos(lean))
 	var right := Vector2(-up.y, up.x)
-	var hip := Vector2(0, 3) - up * 0.0
-	var neck := hip + up * 10.0
-	var head := neck + up * 4.0
-	var vest := Color(0.93, 0.45, 0.12)
-	var dark := Color(0.12, 0.1, 0.1)
-	var suit := Color(0.22, 0.25, 0.3)
-	# legs
+	var hip := Vector2(0, RADIUS - 13.0) + up * 0.0
+	var neck := hip + up * 12.5
+	var shoulder := neck - up * 1.6
+	var hooked := hook_state == Hook.ATTACHED or hook_state == Hook.FLYING
+	var aim := (aim_world - global_position)
+	aim = aim.normalized() if aim.length() > 1.0 else Vector2(f, 0)
+	var to_hook := (hook_pos - global_position).normalized() if hooked else aim
+	# legs: thigh and shin, knees bending forward when walking or dangling
+	var legs := []
 	for side: float in [-1.0, 1.0]:
-		var swing: float = leg_swing * 0.6 + sin(walk_phase + (0.0 if side < 0 else PI)) * 0.45
-		var leg_dir := (-up).rotated(swing * side * 0.5 + leg_swing * 0.4)
-		var knee := hip + right * side * 1.8 + leg_dir * 4.5
-		var foot := knee + leg_dir.rotated(-0.25 * side) * 4.5
-		draw_line(hip + right * side * 1.5, knee, suit, 2.6, true)
-		draw_line(knee, foot, suit, 2.4, true)
-		draw_line(foot, foot + right * facing * 2.0, dark, 2.4, true)
-	# torso
-	var torso := PackedVector2Array([
-		hip - right * 3.4, hip + right * 3.4, neck + right * 3.8, neck - right * 3.8])
-	draw_colored_polygon(torso, vest)
-	draw_line(hip + up * 4.5 - right * 3.6, hip + up * 4.5 + right * 3.6, Color(0.95, 0.9, 0.55), 1.4)
-	# arms
-	var shoulder := neck - up * 1.0
-	var hand: Vector2
-	if hook_state == Hook.ATTACHED or hook_state == Hook.FLYING:
-		var to_hook := (hook_pos - global_position).normalized()
-		hand = shoulder + to_hook * 8.0
-		draw_line(shoulder, hand, suit, 2.4, true)
-		draw_line(shoulder + right * 1.0, shoulder + right * 1.0 + to_hook * 7.0, suit, 2.2, true)
+		var phase := walk_phase + (0.0 if side < 0 else PI)
+		var swing: float = leg_swing * 0.6 + sin(phase) * 0.5
+		var thigh_dir := (-up).rotated(swing * side * 0.5 + leg_swing * 0.4)
+		var knee := hip + right * side * 1.4 + thigh_dir * 6.6
+		var bend := 0.25 + maxf(0.0, -cos(phase)) * 0.5 if grounded else 0.55 + absf(leg_swing) * 0.3
+		var shin_dir := thigh_dir.rotated(-bend * f)
+		var foot := knee + shin_dir * 6.4
+		legs.append([side, knee, foot, shin_dir])
+	# the far leg and far arm sit behind the body
+	for l in legs:
+		if float(l[0]) * f < 0.0:
+			_leg(hip, l, right, up, f, C_SUIT_BACK)
+	var back_hand: Vector2
+	if hooked:
+		back_hand = shoulder + to_hook.rotated(-0.2 * f) * 9.0
 	else:
-		var aim := (aim_world - global_position).normalized()
-		hand = shoulder + aim * 7.5
-		draw_line(shoulder, hand, suit, 2.4, true)
-		draw_line(shoulder, shoulder - up * 6.5 + right * facing * 1.5, suit, 2.2, true)
-	# launcher on the hand
-	draw_circle(hand, 1.8, Color(0.35, 0.38, 0.42))
-	# head + helmet + lamp
-	draw_circle(head, 3.6, Color(0.86, 0.68, 0.52))
-	var helmet := PackedVector2Array()
-	for i in 9:
-		var a := lean - PI + PI * float(i) / 8.0
-		helmet.append(head + Vector2(cos(a), sin(a)) * 4.4)
-	draw_colored_polygon(helmet, Color(0.95, 0.76, 0.15))
-	draw_line(head - right * 4.8 + up * 0.2, head + right * 4.8 + up * 0.2, Color(0.75, 0.55, 0.1), 1.2)
-	var lamp := head + right * facing * 3.2 + up * 1.6
-	draw_circle(lamp, 1.3, Color(1.0, 0.97, 0.8))
+		var sway := sin(walk_phase) * 0.35 if grounded else leg_swing * 0.5
+		back_hand = shoulder + (-up).rotated(-0.25 * f + sway) * 9.0
+	_arm(shoulder - right * f * 1.2, back_hand, up, f, C_SUIT_BACK)
+	_torso(hip, neck, up, right, f)
+	for l in legs:
+		if float(l[0]) * f >= 0.0:
+			_leg(hip, l, right, up, f, C_SUIT)
+	# the launcher arm: out in front when aiming; reaching up past the side of the head
+	# (and behind it) when hanging off the rope
+	var reach_up := to_hook.dot(up) > 0.6
+	var sh := shoulder + right * f * (2.6 if reach_up else 0.8)
+	var hand := sh + to_hook * 9.5
+	if reach_up:
+		_arm(sh, hand, up, f, C_SUIT)
+		_launcher(hand, to_hook, hook_state == Hook.IDLE)
+		_head(neck, up, right, f)
+	else:
+		_head(neck, up, right, f)
+		_arm(sh, hand, up, f, C_SUIT)
+		_launcher(hand, to_hook, hook_state == Hook.IDLE)
+	_flush()
+	hand_offset = hand + to_hook * 5.0
+
+
+func _leg(hip: Vector2, l: Array, right: Vector2, up: Vector2, f: float, col: Color) -> void:
+	var start := hip + right * float(l[0]) * 1.6
+	_seg(start, l[1], 3.4, col)
+	_seg(l[1], l[2], 3.1, col)
+	# boot: a heel and a toe cap pointing the way we face
+	var foot: Vector2 = l[2]
+	_seg(foot - right * f * 0.8, foot + right * f * 2.6 - up * 0.3, 3.0, C_BOOT)
+
+
+func _arm(shoulder: Vector2, hand: Vector2, up: Vector2, f: float, col: Color) -> void:
+	# a slight elbow, bent down and back
+	var mid := shoulder.lerp(hand, 0.5) - up * 1.4 - (hand - shoulder).orthogonal().normalized() * 0.8 * f
+	_seg(shoulder, mid, 2.8, col)
+	_seg(mid, hand, 2.6, col)
+	_dot(hand, 1.7, C_GLOVE)

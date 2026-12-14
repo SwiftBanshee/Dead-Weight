@@ -1,9 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="16" fill="#120d0b"/>
-  <rect x="14" y="18" width="100" height="14" fill="#5e7484"/>
-  <rect x="14" y="18" width="100" height="3" fill="#8fe6ff"/>
-  <line x1="64" y1="32" x2="48" y2="92" stroke="#c9bda5" stroke-width="3"/>
-  <circle cx="46" cy="98" r="10" fill="#e8741f"/>
-  <circle cx="46" cy="86" r="6" fill="#f2c230"/>
-  <rect x="20" y="112" width="88" height="8" fill="#4a2a1a"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#15110f"/>
+      <stop offset="0.6" stop-color="#1d1410"/>
+      <stop offset="1" stop-color="#3a1a0b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="1" r="0.7">
+      <stop offset="0" stop-color="#ff7a1e" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ff7a1e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lamp" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff2c8" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#fff2c8" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clip"><rect width="256" height="256" rx="40"/></clipPath>
+  </defs>
+  <g clip-path="url(#clip)">
+    <rect width="256" height="256" fill="url(#bg)"/>
+    <rect width="256" height="256" fill="url(#glow)"/>
+    <!-- lattice columns of the machine -->
+    <g stroke="#2b2421" stroke-width="5" fill="none">
+      <line x1="40" y1="0" x2="40" y2="256"/>
+      <line x1="216" y1="0" x2="216" y2="256"/>
+      <polyline points="40,60 64,90 40,120 64,150 40,180 64,210 40,240"/>
+      <polyline points="216,40 192,70 216,100 192,130 216,160 192,190 216,220"/>
+    </g>
+    <!-- rusted ledges far below, and the drop -->
+    <rect x="150" y="214" width="106" height="16" fill="#4a2a1a"/>
+    <rect x="150" y="214" width="106" height="3" fill="#6b3b22"/>
+    <rect x="0" y="236" width="90" height="20" fill="#3a2016"/>
+    <!-- the steel beam the hook is in: blue-edged, it holds -->
+    <rect x="24" y="30" width="122" height="20" fill="#4b5a66"/>
+    <rect x="24" y="30" width="122" height="4" fill="#8fe6ff"/>
+    <rect x="24" y="46" width="122" height="4" fill="#2d363e"/>
+    <circle cx="36" cy="41" r="3" fill="#2d363e"/>
+    <circle cx="134" cy="41" r="3" fill="#2d363e"/>
+    <!-- the hook, bitten into the beam -->
+    <path d="M96 50 l0 8 m-6 -2 l6 6 l6 -6" stroke="#cfd3d6" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <!-- the rope -->
+    <line x1="96" y1="60" x2="134" y2="98" stroke="#0a0808" stroke-width="6" stroke-linecap="round"/>
+    <line x1="96" y1="60" x2="134" y2="98" stroke="#d8ccb0" stroke-width="3" stroke-linecap="round"/>
+    <!-- the worker, swinging out under the rope -->
+    <g transform="translate(134 98) rotate(-41) scale(1.4)" stroke-linejoin="round" stroke-linecap="round">
+      <circle cx="10" cy="-6" r="24" fill="url(#lamp)"/>
+      <!-- outline pass -->
+      <g stroke="#0a0808" stroke-width="10" fill="none">
+        <polyline points="-4,52 -10,64 -15,76"/>
+        <polyline points="0,52 8,64 4,78"/>
+        <polyline points="2,22 6,12 2,0"/>
+        <line x1="-10" y1="24" x2="-16" y2="40"/>
+      </g>
+      <rect x="-21" y="27" width="11" height="19" rx="2" fill="#0a0808"/>
+      <path d="M-12 22 L8 22 L7 54 L-10 54 Z" fill="#0a0808" stroke="#0a0808" stroke-width="5"/>
+      <circle cx="-3" cy="12" r="11" fill="#0a0808"/>
+      <!-- far leg, far arm -->
+      <polyline points="-4,52 -10,64 -15,76" stroke="#232a39" stroke-width="7" fill="none"/>
+      <line x1="-15" y1="76" x2="-9" y2="79" stroke="#3d2919" stroke-width="7"/>
+      <line x1="-10" y1="24" x2="-16" y2="40" stroke="#232a39" stroke-width="6"/>
+      <!-- winch pack -->
+      <rect x="-21" y="27" width="11" height="19" rx="2" fill="#52555a"/>
+      <circle cx="-15.5" cy="36.5" r="4" fill="#80868c"/>
+      <!-- overalls and vest -->
+      <path d="M-11 22 L7 22 L6 54 L-9 54 Z" fill="#33405a"/>
+      <path d="M-11.5 23 L7.5 23 L6.5 48 L-9.5 48 Z" fill="#f57819"/>
+      <line x1="-11" y1="31" x2="7" y2="31" stroke="#dbe5e0" stroke-width="3"/>
+      <line x1="-10" y1="40" x2="7" y2="40" stroke="#dbe5e0" stroke-width="3"/>
+      <line x1="-9.5" y1="50" x2="6.5" y2="50" stroke="#4d3320" stroke-width="3"/>
+      <!-- near leg -->
+      <polyline points="0,52 8,64 4,78" stroke="#33405a" stroke-width="7" fill="none"/>
+      <line x1="4" y1="78" x2="11" y2="80" stroke="#3d2919" stroke-width="7"/>
+      <!-- head and hard hat -->
+      <circle cx="-3" cy="13" r="8" fill="#dbab80"/>
+      <path d="M-12 11 A9.5 9.5 0 0 1 7 11 Z" fill="#fac824"/>
+      <line x1="-12" y1="11" x2="11" y2="11" stroke="#c78f14" stroke-width="3"/>
+      <circle cx="7" cy="6" r="2.6" fill="#fff6d0"/>
+      <circle cx="2.5" cy="15" r="1.3" fill="#2a1a12"/>
+      <!-- launcher arm, reaching up the rope -->
+      <polyline points="2,22 6,12 2,0" stroke="#33405a" stroke-width="6" fill="none"/>
+      <rect x="-1.5" y="-10" width="7" height="12" rx="1.5" fill="#43474d" stroke="#0a0808" stroke-width="2"/>
+      <circle cx="2" cy="1" r="3.2" fill="#a0825a"/>
+    </g>
+    <!-- sparks where the hook bit -->
+    <g stroke="#9fefff" stroke-width="2.5" stroke-linecap="round">
+      <line x1="104" y1="60" x2="112" y2="66"/>
+      <line x1="88" y1="62" x2="82" y2="70"/>
+      <line x1="100" y1="64" x2="102" y2="74"/>
+    </g>
+  </g>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="39" fill="none" stroke="#5a3a24" stroke-width="3"/>
 </svg>

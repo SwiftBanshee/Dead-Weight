@@ -63,7 +63,7 @@ var _new_unlocks: Array[String] = []   # earned during this climb, listed on the
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var args := OS.get_cmdline_user_args()
-	for a in ["--selftest", "--shots", "--flowtest", "--routecheck", "--perftest"]:
+	for a in ["--selftest", "--shots", "--flowtest", "--routecheck", "--perftest", "--workershots"]:
 		if a in args:
 			SAVE_PATH = "user://climb_test.cfg"   # test runs never touch the real save
 	_build_scene()
@@ -83,6 +83,9 @@ func _ready() -> void:
 		return
 	if "--perftest" in args:
 		_perftest()
+		return
+	if "--workershots" in args:
+		_workershots()
 		return
 	_enter_menu()
 
@@ -1523,4 +1526,62 @@ func _screenshots() -> void:
 		get_viewport().get_texture().get_image().save_png("user://shot_end_%d.png" % k)
 	get_viewport().get_texture().get_image().save_png("user://shot_cine.png")
 	print("[shots] cine sitting=%s dawn=%.2f" % [player.sitting, background.dawn])
+	get_tree().quit()
+
+
+## Close-ups of the worker in each pose (dev check of the character art).
+func _workershots() -> void:
+	_autotest = true
+	state = State.PLAYING
+	player.controls_enabled = true
+	hud.visible = false
+	cam.free_mode = true
+	cam.free_zoom = 3.2
+	var k := 0
+	var poses := [["stand", Vector2(1, 0)], ["walk", Vector2.ZERO], ["hang", Vector2.ZERO], ["swing", Vector2.ZERO], ["fly", Vector2.ZERO], ["sit", Vector2.ZERO]]
+	for pose in poses:
+		match pose[0]:
+			"stand":
+				player.aim_world = player.global_position + Vector2(120, -40)
+				await get_tree().create_timer(0.6).timeout
+			"walk":
+				Input.action_press("swing_right")
+				await get_tree().create_timer(0.45).timeout
+			"hang":
+				Input.action_release("swing_right")
+				player.teleport(Vector2(380, -10))
+				await get_tree().create_timer(0.3).timeout
+				player.aim_world = Vector2(380, -240)
+				Input.action_press("grapple")
+				await get_tree().create_timer(0.3).timeout
+				Input.action_press("reel_in")
+				await get_tree().create_timer(0.8).timeout
+				Input.action_release("reel_in")
+				await get_tree().create_timer(0.8).timeout
+			"swing":
+				for i in 3:
+					Input.action_press("swing_right")
+					await get_tree().create_timer(0.55).timeout
+					Input.action_release("swing_right")
+					Input.action_press("swing_left")
+					await get_tree().create_timer(0.55).timeout
+					Input.action_release("swing_left")
+				Input.action_press("swing_right")
+				await get_tree().create_timer(0.3).timeout
+				Input.action_release("swing_right")
+			"fly":
+				Input.action_release("grapple")
+				await get_tree().create_timer(0.15).timeout
+			"sit":
+				player.teleport(Vector2(600, -10))
+				await get_tree().create_timer(0.5).timeout
+				player.sitting = true
+				player.facing = 1.0
+				await get_tree().create_timer(0.2).timeout
+		cam.snap_to(player.global_position + Vector2(0, -12))
+		cam.free_target = player.global_position + Vector2(0, -12)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("user://shot_w_%d.png" % k)
+		k += 1
 	get_tree().quit()
