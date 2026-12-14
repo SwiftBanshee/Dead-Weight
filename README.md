@@ -41,5 +41,6 @@ Steel with a cyan rim holds the hook: shelf beams, gantries, pipe clamps, crane 
 godot --headless --path . -- --selftest   # physics + reachability checks
 godot --path . -- --flowtest              # menu/pause/continue/ending flow
 godot --path . -- --shots                 # screenshots of each section to user://
+godot --path . -- --perftest              # frame time at every 75 m of the climb, uncapped, and what costs the most
 godot --headless --path . -- --routecheck # proves a route to the roof; checks every resting place has a hold in reach or an edge to drop off, no seams, the cargo hoists are required, and every stage has two separate routes
 ```

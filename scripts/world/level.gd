@@ -17,7 +17,8 @@ extends Node2D
 ## Design rules used throughout:
 ##  * holds = steel with a cyan rim: shelf beams, gantries, pipe clamps, trolleys, ladles, trays,
 ##    locks on chains, a few bolts. Hazards are rust-red with a hazard rim (cogs, presses).
-##  * every hold belongs to a machine; nothing floats on its own
+##  * every hold belongs to the building: lattice columns run up the whole tower (COLS) and every
+##    beam, clamp, bolt, floor end and crane rail is bolted to one or carried on an arm from one
 ##  * no floor spans the building: a bad fall can take you a long way down, even to the start
 ##  * scripts/tools/route_check.gd proves the route and finds softlocks (run main with --routecheck):
 ##    every floor and resting place has a hold a real hook shot reaches, or an edge to drop off;
@@ -39,12 +40,18 @@ var platform_movers: Array[Dictionary] = []   # moving platforms you can stand o
 var start_pos := Vector2(330, -10)
 var crane_test_spot := Vector2(1100, -1420)
 
+## Machines far from the camera sleep: no ticking, no drawing, no light. {node, y0, y1}
+const CULL_MARGIN := 1300.0
+var _cullables: Array[Dictionary] = []
+var _cull_t := 0.0
+
 
 func build() -> void:
 	for i in Zones.LIST.size():
 		var d := Decor.new()
 		add_child(d)
 		decor_by_zone.append(d)
+	_frame()
 	_shell()
 	_warehouse()
 	_assembly()
@@ -55,6 +62,41 @@ func build() -> void:
 	_foundry()
 	_smokestack()
 	_chimney()
+	for ch in get_children():
+		if ch is Lamp or ch is Mover or ch is Piston or ch is Gear or ch is ChainPendulum \
+				or ch is HeatVent or ch is BucketBelt or ch is CrumblePlatform or ch is DebrisSpawner:
+			var y0: float = (ch as Node2D).position.y
+			var y1 := y0
+			if ch is Mover:
+				y0 = minf((ch as Mover).a.y, (ch as Mover).b.y)
+				y1 = maxf((ch as Mover).a.y, (ch as Mover).b.y)
+			elif ch is BucketBelt:
+				y0 = minf((ch as BucketBelt).a.y, (ch as BucketBelt).b.y)
+				y1 = maxf((ch as BucketBelt).a.y, (ch as BucketBelt).b.y)
+			_cullables.append({"n": ch, "y0": y0 - 400.0, "y1": y1 + 400.0, "on": true})
+
+
+## Wake what is near the camera, put the rest of the tower to sleep. Called every frame.
+func cull(view_y: float, delta: float) -> void:
+	_cull_t -= delta
+	if _cull_t > 0.0:
+		return
+	_cull_t = 0.2
+	for c in _cullables:
+		var on: bool = view_y > float(c.y0) - CULL_MARGIN and view_y < float(c.y1) + CULL_MARGIN
+		if on != bool(c.on):
+			c.on = on
+			var n: Node2D = c.n
+			n.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+			n.visible = on
+
+
+## Wake everything (tests that teleport around).
+func wake_all() -> void:
+	for c in _cullables:
+		c.on = true
+		(c.n as Node2D).process_mode = Node.PROCESS_MODE_INHERIT
+		(c.n as Node2D).visible = true
 
 
 ## ---------------------------------------------------------------- primitives
@@ -83,33 +125,113 @@ func _mass(x1: float, y1: float, x2: float, y2: float, m := Block.Mat.RUST) -> v
 
 func rust(x1: float, top: float, x2: float, thick := 40.0) -> void:
 	_block(Rect2(x1, top, x2 - x1, thick), Block.Mat.RUST)
+	_carry_floor(Rect2(x1, top, x2 - x1, thick))
 
 
 func hot(x1: float, top: float, x2: float, thick := 40.0) -> void:
 	_block(Rect2(x1, top, x2 - x1, thick), Block.Mat.HOT)
+	_carry_floor(Rect2(x1, top, x2 - x1, thick))
 
 
 func oil(x1: float, top: float, x2: float, thick := 20.0) -> void:
 	_block(Rect2(x1, top, x2 - x1, thick), Block.Mat.OIL)
+	_carry_floor(Rect2(x1, top, x2 - x1, thick))
 
 
 func steel(cx: float, top: float, w: float, h := 16.0) -> void:
-	_block(Rect2(cx - w * 0.5, top, w, h), Block.Mat.STEEL)
-	# hanger struts up into the darkness (visual)
-	var d := _decor_at(top)
-	d.cable(Vector2(cx - w * 0.35, top), Vector2(cx - w * 0.35 - 20, top - 400), 0.0)
-	d.cable(Vector2(cx + w * 0.35, top), Vector2(cx + w * 0.35 + 20, top - 400), 0.0)
+	var r := Rect2(cx - w * 0.5, top, w, h)
+	_block(r, Block.Mat.STEEL)
+	_carry(r)
 
 
-## A short steel clamp on a pipe that runs up into the dark.
+## A short steel clamp on a pipe. The pipe rises, bends, and runs to the nearest column.
 func hanger(cx: float, cy: float, w := 70.0) -> void:
 	_block(Rect2(cx - w * 0.5, cy - 7, w, 14), Block.Mat.STEEL)
-	_decor_at(cy).pipe(Vector2(cx, cy - 7), Vector2(cx, cy - 260), 9.0, Color(0.13, 0.12, 0.12))
+	var d := _decor_at(cy)
+	var pc := Color(0.22, 0.2, 0.19)
+	var col := _nearest_col(cx)
+	var bend := Vector2(cx, cy - 70.0)
+	d.pipe(Vector2(cx, cy - 7), bend, 9.0, pc)
+	if absf(col - cx) > 6.0:
+		d.pipe(bend, Vector2(col, bend.y), 9.0, pc)
+	d.plate(Rect2(col - 9, bend.y - 9, 18, 18))
 
 
+## A steel eye bolted on: a plate behind it and a tie rod back to the nearest column.
 func bolt(cx: float, cy: float) -> void:
 	_block(Rect2(cx - 12, cy - 12, 24, 24), Block.Mat.BOLT)
-	_decor_at(cy).pipe(Vector2(cx, cy - 8), Vector2(cx, cy - 60), 3.0, Color(0.1, 0.09, 0.09))
+	var d := _decor_at(cy)
+	var col := _nearest_col(cx)
+	if absf(col - cx) > 14.0:
+		d.girder(Vector2(col, cy), Vector2(cx, cy), 10.0)
+	d.plate(Rect2(cx - 17, cy - 17, 34, 34))
+
+
+## ---------------------------------------------------------------- the frame
+## The building stands on a grid of lattice columns. Every hold, floor and rail is carried by
+## one: bolted to it, or on a cantilever arm with a knee brace. Nothing floats.
+
+const COLS := [WALL, 430.0, 800.0, 1170.0, W - WALL]
+
+
+func _frame() -> void:
+	for zi in Zones.LIST.size():
+		var z: Dictionary = Zones.LIST[zi]
+		var d := decor_by_zone[zi]
+		var y_bot := minf(float(z.bottom), 0.0)
+		var y_top := maxf(float(z.top), TOP + 200.0)
+		for i in range(1, COLS.size() - 1):
+			var x: float = COLS[i]
+			d.girder(Vector2(x, y_bot), Vector2(x, y_top), 26.0, Color(0.17, 0.165, 0.17))
+
+
+func _nearest_col(x: float) -> float:
+	var best: float = COLS[0]
+	for c in COLS:
+		if absf(c - x) < absf(best - x):
+			best = c
+	return best
+
+
+## Hang a rect off the frame: a gusset where a column passes behind it, else a cantilever arm
+## from the nearest column plus a knee brace underneath.
+func _carry(r: Rect2) -> void:
+	var d := _decor_at(r.position.y)
+	for c in COLS:
+		if c > r.position.x + 6.0 and c < r.end.x - 6.0:
+			d.plate(Rect2(c - 16, r.position.y - 6, 32, r.size.y + 18))
+			return
+	var col := _nearest_col(r.get_center().x)
+	var edge := r.position.x if col < r.position.x else r.end.x
+	var mid_y := r.get_center().y
+	var span := absf(edge - col)
+	d.girder(Vector2(col, mid_y), Vector2(r.get_center().x, mid_y), maxf(8.0, r.size.y * 0.7))
+	var drop := clampf(span * 0.75, 30.0, 120.0)
+	d.pipe(Vector2(col, r.end.y + drop), Vector2(lerpf(col, edge, 0.85), r.end.y), 6.0, Color(0.25, 0.24, 0.24))
+	d.plate(Rect2(col - 10, mid_y - 10, 20, 20))
+	d.plate(Rect2(col - 8, r.end.y + drop - 8, 16, 16))
+
+
+## Floors: each free end that no column passes under gets a knee brace from the nearest column.
+func _carry_floor(r: Rect2) -> void:
+	if r.size.y > 80.0 or r.size.x > W - WALL * 2.0 - 10.0:
+		return
+	var d := _decor_at(r.position.y)
+	var under := false
+	for c in COLS:
+		if c > r.position.x + 20.0 and c < r.end.x - 20.0:
+			under = true
+			d.plate(Rect2(c - 16, r.end.y, 32, 14))
+	if under:
+		return
+	for end_x in [r.position.x, r.end.x]:
+		if end_x <= WALL + 2.0 or end_x >= W - WALL - 2.0:
+			continue
+		var col := _nearest_col(end_x)
+		var span := absf(end_x - col)
+		var drop := clampf(span * 0.75, 30.0, 140.0)
+		d.girder(Vector2(col, r.end.y + 4), Vector2(end_x, r.end.y + 4), 8.0)
+		d.pipe(Vector2(col, r.end.y + drop), Vector2(lerpf(col, end_x, 0.8), r.end.y + 2), 6.0, Color(0.25, 0.24, 0.24))
 
 
 ## Hazard: a turning cog. Not a hold.
@@ -130,7 +252,16 @@ func trolley(a: Vector2, b: Vector2, w: float, period: float, phase := 0.0, styl
 	_moving(a, b, w, period, phase, style)
 	var lift := Vector2(0, -Mover.DROP - 8.0)
 	var along := (b - a).normalized()
-	_decor_at(a.y).pipe(a + lift - along * 50.0, b + lift + along * 50.0, 8.0, Color(0.2, 0.19, 0.18))
+	var d := _decor_at(a.y)
+	var ra := a + lift - along * 50.0
+	var rb := b + lift + along * 50.0
+	d.pipe(ra, rb, 8.0, Color(0.2, 0.19, 0.18))
+	# the rail is hung from the frame at both ends
+	for e: Vector2 in [ra, rb]:
+		var col := _nearest_col(e.x)
+		if absf(col - e.x) > 8.0:
+			d.girder(Vector2(col, e.y), e, 10.0)
+		d.plate(Rect2(col - 10, e.y - 10, 20, 20))
 
 
 func _moving(a: Vector2, b: Vector2, w: float, period: float, phase: float, style: Mover.Style) -> void:

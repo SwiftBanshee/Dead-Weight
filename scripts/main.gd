@@ -34,6 +34,7 @@ var _hints := true
 var _was_fast_fall := false
 var _summit_reached := false
 var _autotest := false
+var _no_cull := false          # tests that teleport the worker around keep every machine awake
 var _pickup_t := -100.0
 var _grit_t := 0.0
 var _spark_t := 0.0
@@ -60,11 +61,12 @@ var _recover_to := 0.0         # height (m) to climb back to after a big fall
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var args := OS.get_cmdline_user_args()
-	for a in ["--selftest", "--shots", "--flowtest", "--routecheck"]:
+	for a in ["--selftest", "--shots", "--flowtest", "--routecheck", "--perftest"]:
 		if a in args:
 			SAVE_PATH = "user://climb_test.cfg"   # test runs never touch the real save
 	_build_scene()
 	_load_best()
+	_no_cull = "--selftest" in args or "--routecheck" in args
 	if "--selftest" in args:
 		_selftest()
 		return
@@ -76,6 +78,9 @@ func _ready() -> void:
 		return
 	if "--routecheck" in args:
 		_routecheck()
+		return
+	if "--perftest" in args:
+		_perftest()
 		return
 	_enter_menu()
 
@@ -478,6 +483,8 @@ func _process(delta: float) -> void:
 	background.cam_zoom = cam.zoom.x
 	overlay.cam_pos = cam_pos
 	overlay.cam_zoom = cam.zoom.x
+	if not _no_cull:
+		level.cull(cam_pos.y, delta)
 
 	match state:
 		State.MENU:
@@ -1076,6 +1083,73 @@ func _flowtest() -> void:
 	print("[flow] ending state=%d best=%.0f card=%s" % [state, best_m, menus.is_open()])
 	_on_restart()
 	print("[flow] restarted pos=%s state=%d" % [player.global_position, state])
+	get_tree().quit()
+
+
+## Frame cost through the whole climb, uncapped: where the game gets slow.
+func _perftest() -> void:
+	_autotest = true
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	menus.hide_all()
+	cam.free_mode = false
+	hud.visible = true
+	state = State.PLAYING
+	player.controls_enabled = true
+	print("[perf] nodes=%d" % get_tree().get_node_count())
+	var worst := 0.0
+	var y := -20.0
+	while y > Zones.SUMMIT_Y:
+		var spot := Vector2(800, y)
+		player.teleport(spot)
+		player.freeze = true
+		cam.snap_to(spot)
+		await get_tree().create_timer(0.3).timeout
+		var frames := 0
+		var t0 := Time.get_ticks_usec()
+		var slowest := 0.0
+		var last := t0
+		while Time.get_ticks_usec() - t0 < 700000:
+			await get_tree().process_frame
+			var now := Time.get_ticks_usec()
+			slowest = maxf(slowest, (now - last) / 1000.0)
+			last = now
+			frames += 1
+		var avg := (Time.get_ticks_usec() - t0) / 1000.0 / frames
+		worst = maxf(worst, avg)
+		print("[perf] y=%6d %-14s avg %5.2f ms (%4d fps) slowest %5.1f ms  proc %.2f phys %.2f draw calls %d objs %d bodies %d" % [y, Zones.LIST[Zones.index_at(y)].name, avg, int(1000.0 / avg), slowest,
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+			Performance.get_monitor(Performance.PHYSICS_2D_ACTIVE_OBJECTS)])
+		y -= 1200.0
+	# what costs the most, at the slowest spot
+	var spot2 := Vector2(800, -10820)
+	player.teleport(spot2)
+	cam.snap_to(spot2)
+	var parts := {"background": [background], "overlay": [overlay], "hud": [hud], "lamps": [], "blocks": [], "decor": [], "lights only": []}
+	for ch in level.get_children():
+		if ch is Lamp:
+			parts.lamps.append(ch)
+			parts["lights only"].append(ch._light)
+		elif ch is Block:
+			parts.blocks.append(ch)
+		elif ch is Decor:
+			parts.decor.append(ch)
+	for key in ["none"] + parts.keys():
+		var hidden: Array = [] if key == "none" else parts[key]
+		for n in hidden:
+			n.visible = false
+		await get_tree().create_timer(0.3).timeout
+		var fr := 0
+		var t1 := Time.get_ticks_usec()
+		while Time.get_ticks_usec() - t1 < 600000:
+			await get_tree().process_frame
+			fr += 1
+		print("[perf]   without %-12s avg %5.2f ms  draw calls %d" % [key, (Time.get_ticks_usec() - t1) / 1000.0 / fr, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+		for n in hidden:
+			n.visible = true
+	player.freeze = false
+	print("[perf] worst avg %.2f ms" % worst)
 	get_tree().quit()
 
 
