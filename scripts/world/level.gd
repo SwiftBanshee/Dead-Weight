@@ -37,6 +37,7 @@ var crumble_tops: Array[Rect2] = []
 var platform_movers: Array[Dictionary] = []   # moving platforms you can stand on: {a, b, size}
 var start_pos := Vector2(330, -10)
 var crane_test_spot := Vector2(1100, -1420)
+var tags: Array[CrewTag] = []          # the five lost crew tags, in climbing order
 
 ## Machines far from the camera sleep: no ticking, no drawing, no light. {node, y0, y1}
 const CULL_MARGIN := 1300.0
@@ -62,7 +63,7 @@ func build() -> void:
 	_chimney()
 	for ch in get_children():
 		if ch is Lamp or ch is Mover or ch is Piston or ch is Gear or ch is ChainPendulum \
-				or ch is HeatVent or ch is BucketBelt or ch is CrumblePlatform or ch is DebrisSpawner or ch is WeakHold:
+				or ch is HeatVent or ch is BucketBelt or ch is CrumblePlatform or ch is DebrisSpawner or ch is WeakHold or ch is CrewTag:
 			var y0: float = (ch as Node2D).position.y
 			var y1 := y0
 			if ch is Mover:
@@ -380,6 +381,15 @@ func lamp(pos: Vector2, c: Color, r := 170.0, flick := 0.08, fixture := true) ->
 	add_child(Lamp.new().setup(pos, c, r, flick, fixture))
 
 
+## A lost crew tag on a nail. `stub` runs a short girder from that wall point to the nail.
+func _tag(pos: Vector2, who: String, stub := Vector2.INF, wire := 26.0) -> void:
+	var t := CrewTag.new().setup(tags.size(), pos, who, wire)
+	add_child(t)
+	tags.append(t)
+	if stub != Vector2.INF:
+		_decor_at(pos.y).girder(stub, pos - Vector2(0, wire), 6.0, Color(0.2, 0.18, 0.17))
+
+
 func _decor_at(y: float) -> Decor:
 	return decor_by_zone[Zones.index_at(y)]
 
@@ -465,6 +475,8 @@ func _warehouse() -> void:
 	d.sign_text(Vector2(960, top + 60), "HOOK THE CRANE AS IT PASSES. RIDE IT ACROSS,", 14, tip)
 	d.sign_text(Vector2(960, top + 84), "THEN HOOK THE BEAMS ABOVE AND CLIMB OUT.", 14, tip)
 	lamp(Vector2(850, top - 150), Color(0.6, 0.85, 1.0), 170.0)
+	# crew tag 1: on Lift 3's guide rail, out over its shaft. Swing wide off the crane's far end.
+	_tag(Vector2(196, -1520), "J. MARSH  /  LIFT 3")
 
 	# lesson 6: climb out. Off the crane to the left, or the beams on the right.
 	steel(1250, -1980, 120)
@@ -544,6 +556,8 @@ func _furnace() -> void:
 	steel(830, -5800, 120)
 	steel(1110, -6030, 130)
 	vent_dir(Vector2(W - WALL, -6150), Vector2.LEFT, 90, 650, 1.6, 2.4, 0.3)
+	# crew tag 2: hung right in the mouth of the wall vent. Go in between blasts.
+	_tag(Vector2(1512, -6150), "D. OYELARAN  /  SMELT", Vector2(W - WALL, -6176))
 	steel(1250, -6290, 120)
 	steel(940, -6480, 110)
 	lamp(Vector2(700, -6150), Color(1.0, 0.5, 0.2), 240.0, 0.1, false)
@@ -607,6 +621,8 @@ func _shaft() -> void:
 	steel(1120, -9960, 100)
 	rust(420, -10130, 490, 14)
 	bolt(600, -10380)                          # off the left ledge, back out to the cage
+	# crew tag 3: against the far oiled wall, in the wind. Swing right off the cage at the top of its run.
+	_tag(Vector2(1162, -10560), "P. KOVAC  /  SHAFT", Vector2(1180, -10586))
 	mover(Vector2(880, -10200), Vector2(880, -10600), 90, 5.0)   # service cage
 	bolt(820, -10820)
 	chain(Vector2(760, -11300), 280, 0.55, 3.2)
@@ -719,6 +735,8 @@ func _foundry() -> void:
 	molten(800, -17700, 3.5, 6.0)
 	molten(700, -18100, 3.0, 5.5)
 	molten(300, -18700, 4.0, 7.0)
+	# crew tag 4: right under the drip line. Swing out off the rising ladle.
+	_tag(Vector2(320, -18470), "S. ABARA  /  CASTING", Vector2(WALL, -18496))
 	molten(1100, -19150, 3.5, 6.0)
 	for y in [-17500.0, -18200.0, -18900.0, -19500.0]:
 		lamp(Vector2(80, y), Color(1.0, 0.45, 0.15), 260.0, 0.15, false)
@@ -788,6 +806,8 @@ func _chimney() -> void:
 	mover(Vector2(800, -25010), Vector2(1150, -25010), 80, 3.4)
 	weak_bolt(1160, -25280)
 	weak_bolt(1120, -25540)                         # reel up, swing left onto the old heart
+	# crew tag 5: off to the right of a sheared bolt. Out and back before it tears.
+	_tag(Vector2(1420, -25440), "M. LINDQVIST  /  NIGHT FOREMAN", Vector2(W - WALL, -25466))
 	weak_bolt(560, -26700)
 	weak_bolt(680, -26920)
 	add_child(WindZone.new().setup(Rect2(WALL, -27000, W - WALL * 2, 4200), 1750.0))

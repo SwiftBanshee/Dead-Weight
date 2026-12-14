@@ -36,6 +36,8 @@ var crumble_stand := {}      # stand index -> true when it is on a crumbling pla
 var stand_plat := {}         # stand index -> platform id (>= 0), -1 for scratch points
 var wedges: Array[Vector2] = []
 var _wedged := false
+var _seen := {}              # every node the last failed search reached
+var _all := {}               # ... and everything reachable from the start
 
 
 func _init(lvl: Level, sp: PhysicsDirectSpaceState2D) -> void:
@@ -156,6 +158,33 @@ func run(start: Vector2, goal_y: float, full := false) -> Dictionary:
 	return res
 
 
+## Can a worker's centre get within `radius` of point `t`, starting from `start`?
+## Explores everything reachable, then looks for a hold whose swing circle passes the point
+## (on the rope's reach, in line of sight, no higher than a swing carries) or a floor next to it.
+## Returns {ok, via (the hold or floor point it is reached from), dist}.
+func reach_point(start: Vector2, t: Vector2, radius := 30.0) -> Dictionary:
+	if stands.is_empty():
+		_build()
+	if _all.is_empty():
+		var sid := stands.size()
+		_add(_grid_s, stands, start)
+		stand_plat[sid] = -1
+		_search(sid, -INF, INF)
+		_all = _seen
+	var best := {"ok": false, "via": Vector2.INF, "dist": INF}
+	for id: int in _all.keys():
+		if id >= 0:
+			var s := stands[id]
+			if s.distance_to(t) < radius + 20.0 and _los(s + Vector2(0, -6), t):
+				return {"ok": true, "via": s, "dist": s.distance_to(t)}
+		else:
+			var a := anchors[-id - 1]
+			var d := a.distance_to(t)
+			if d < best.dist and t.y >= a.y - FLING and _los(a, t):
+				best = {"ok": d <= ROPE + radius * 0.5, "via": a, "dist": d}
+	return best
+
+
 func _holds_of(path: Array[int]) -> Dictionary:
 	var out := {}
 	for n in path:
@@ -216,6 +245,7 @@ func _search(start_id: int, goal_y: float, max_y: float) -> Dictionary:
 			if np.y <= max_y:
 				parent[n] = id
 				queue.append(n)
+	_seen = parent
 	return {"ok": false, "best_y": best_p.y, "best_p": best_p, "path": [] as Array[int]}
 
 

@@ -36,6 +36,9 @@ const POOLS := {
 	"zone_6": ["The foundry. Grab the hanger, never the bucket."],
 	"zone_7": ["The smokestack. Breathe shallow."],
 	"zone_8": ["The chimney. Sky's up there somewhere."],
+	"tag": ["Somebody's tag. They never clocked out either.", "Another name. I'll take it up with me.",
+		"Brass doesn't rust. Whoever wore it did.", "I'll get you out of here. Some of you, anyway."],
+	"tag_all": ["That's the whole crew. Let's all go home."],
 	"crumble": ["It's going! Move!", "Don't stop on the rotten ones.", "It's tearing out!"],
 	"amb_0": ["Somebody built all this. Then everybody left.", "Shelves full of parts nobody ordered.",
 		"The cranes stopped years ago. The machine didn't.", "Rust everywhere. Even in my teeth."],
@@ -60,7 +63,7 @@ const POOLS := {
 
 ## events that may cut the idle-thought queue and speak soon after another line
 const IMPORTANT := ["start", "continue", "first_steel", "first_brake", "fall_big", "fall_small",
-	"recover", "summit", "zone_1", "zone_2", "zone_3", "zone_4", "zone_5", "zone_6", "zone_7", "zone_8", "crumble", "smoke", "new_best", "brake_rip"]
+	"recover", "summit", "zone_1", "zone_2", "zone_3", "zone_4", "zone_5", "zone_6", "zone_7", "zone_8", "crumble", "smoke", "new_best", "brake_rip", "tag", "tag_all"]
 
 const CHARS_PER_S := 34.0
 

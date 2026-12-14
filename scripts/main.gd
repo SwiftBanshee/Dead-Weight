@@ -55,6 +55,9 @@ var _miss_times: Array[float] = []
 var _said := {}                # one-off lines already spoken this run
 var _run_start_best := 0.0
 var _recover_to := 0.0         # height (m) to climb back to after a big fall
+var unlocked := {}             # achievement id -> true, kept forever
+var tags_best := 0             # most crew tags found in one climb
+var _new_unlocks: Array[String] = []   # earned during this climb, listed on the ending card
 
 
 func _ready() -> void:
@@ -123,6 +126,7 @@ func _build_scene() -> void:
 	menus.main_menu_pressed.connect(_on_main_menu)
 	menus.quit_pressed.connect(_on_quit)
 	menus.save_pressed.connect(_on_save_pressed)
+	menus.achievements_pressed.connect(func(): menus.show_achievements(_achievement_rows()))
 	voice = InnerVoice.new()
 	voice.process_mode = Node.PROCESS_MODE_PAUSABLE
 	voice.hud = hud
@@ -188,8 +192,17 @@ func _start_playing() -> void:
 
 
 func _on_new_climb() -> void:
+	_wipe_best()
 	_reset_run()
 	_play_intro()
+
+
+## Starting over wipes the personal best too: every climb is judged from zero.
+func _wipe_best() -> void:
+	best_m = 0.0
+	_run_start_best = 0.0
+	hud.best_m = 0.0
+	_save_best()
 
 
 func _on_continue() -> void:
@@ -208,6 +221,9 @@ func _reset_run() -> void:
 	fallen_m = 0.0
 	_hints = true
 	_summit_reached = false
+	_new_unlocks.clear()
+	hud.tags = 0
+	hud._toasts.clear()
 	_reset_cine()
 	_new_run_voice()
 	_clear_saved_run()
@@ -234,10 +250,8 @@ func _resume() -> void:
 
 
 func _on_restart() -> void:
-	_reset_run()
-	_start_playing()
-	cam.snap_to(player.global_position + Vector2(0, -70))
-	voice.event("start")
+	get_tree().paused = false
+	_on_new_climb()
 
 
 func _on_save_pressed() -> void:
@@ -267,6 +281,11 @@ func _reach_summit() -> void:
 	best_m = maxf(best_m, Zones.height_m(Zones.SUMMIT_Y))
 	_save_best()
 	_clear_saved_run()
+	_unlock("out")
+	if falls == 0:
+		_unlock("clean")
+	if run_time < Achievements.UNDER_TIME:
+		_unlock("early")
 	_play_ending()
 
 
@@ -600,7 +619,10 @@ func _cine_cleanup(id: int) -> void:
 	cam.free_zoom = 0.85
 	cam.free_target = Vector2(840, Zones.SUMMIT_Y - 260.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	menus.show_ending(_stats_text())
+	var earned := []
+	for key in _new_unlocks:
+		earned.append(Achievements.info(key).name)
+	menus.show_ending(_stats_text(), earned)
 
 
 func _reset_cine() -> void:
@@ -627,8 +649,8 @@ func _reset_cine() -> void:
 
 func _stats_text() -> String:
 	var t := int(run_time)
-	return "time %d:%02d:%02d     falls %d     metres fallen %d     best %d m" % [
-		t / 3600, (t / 60) % 60, t % 60, falls, int(fallen_m), int(best_m)]
+	return "time %d:%02d:%02d     falls %d     metres fallen %d     best %d m     crew tags %d / %d" % [
+		t / 3600, (t / 60) % 60, t % 60, falls, int(fallen_m), int(best_m), _tag_count(), Achievements.TAG_COUNT]
 
 
 ## ---------------------------------------------------------------- input
@@ -738,6 +760,7 @@ func _update_play(delta: float) -> void:
 	hud.hints_alpha = move_toward(hud.hints_alpha, 1.0 if _hints else 0.0, delta * 0.8)
 
 	hud.prompt = ""
+	_check_tags(p)
 	_track_falls(delta)
 	_update_audio(delta)
 	_update_smoke(delta)
@@ -772,6 +795,8 @@ func _track_falls(delta: float) -> void:
 			falls += 1
 			fallen_m += drop / Zones.PX_PER_M
 			hud.show_fall(drop / Zones.PX_PER_M)
+			if drop / Zones.PX_PER_M >= Achievements.LONG_FALL_M:
+				_unlock("long_way")
 			if drop / Zones.PX_PER_M > 70.0:
 				voice.event("fall_big")
 				_recover_to = maxf(_recover_to, Zones.height_m(_last_stable_y))
@@ -938,6 +963,77 @@ func _load_best() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) == OK:
 		best_m = float(cfg.get_value("best", "height", 0.0))
+		tags_best = int(cfg.get_value("achievements", "tags_best", 0))
+		for id in cfg.get_value("achievements", "unlocked", []):
+			unlocked[String(id)] = true
+
+
+func _save_achievements() -> void:
+	if _autotest:
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(SAVE_PATH)
+	cfg.set_value("achievements", "unlocked", unlocked.keys())
+	cfg.set_value("achievements", "tags_best", tags_best)
+	cfg.save(SAVE_PATH)
+
+
+## ---------------------------------------------------------------- crew tags & achievements
+
+func _tag_count() -> int:
+	var n := 0
+	for tg: CrewTag in level.tags:
+		if tg.taken:
+			n += 1
+	return n
+
+
+func _check_tags(p: Vector2) -> void:
+	for tg: CrewTag in level.tags:
+		if not tg.taken and p.distance_to(tg.grab_point()) < CrewTag.PICK_RADIUS:
+			_take_tag(tg)
+
+
+func _take_tag(tg: CrewTag) -> void:
+	tg.set_taken(true, true)
+	var n := _tag_count()
+	Sfx.play_at("clank_small", tg.global_position, -2.0, 2.2)
+	Sfx.play_at("pickup", tg.global_position, -4.0, 1.6)
+	fx.sparks(tg.grab_point(), Vector2.UP, Color(1.0, 0.85, 0.45), 14)
+	hud.tags = n
+	hud.show_toast("CREW TAG  %d / %d" % [n, Achievements.TAG_COUNT], tg.crew_name)
+	if n > tags_best:
+		tags_best = n
+		_save_achievements()
+	if n >= Achievements.TAG_COUNT:
+		voice.event("tag_all")
+		_unlock("roll_call")
+	else:
+		voice.event("tag")
+	if Settings.autosave:
+		_save_run()
+
+
+func _unlock(id: String) -> void:
+	if unlocked.has(id) or Achievements.info(id).is_empty():
+		return
+	unlocked[id] = true
+	_new_unlocks.append(id)
+	_save_achievements()
+	if state == State.PLAYING:
+		var a := Achievements.info(id)
+		hud.show_toast("ACHIEVEMENT  /  " + String(a.name), String(a.desc), true)
+		Sfx.play("summit", -14.0, 1.5)
+
+
+func _achievement_rows() -> Array:
+	var rows := []
+	for a in Achievements.LIST:
+		var note := ""
+		if a.id == "roll_call" and not unlocked.has(a.id):
+			note = "best climb: %d / %d" % [tags_best, Achievements.TAG_COUNT]
+		rows.append({"name": a.name, "desc": a.desc, "done": unlocked.has(a.id), "note": note})
+	return rows
 
 
 func _save_best() -> void:
@@ -962,6 +1058,11 @@ func _save_run() -> void:
 	cfg.set_value("run", "time", run_time)
 	cfg.set_value("run", "falls", falls)
 	cfg.set_value("run", "fallen", fallen_m)
+	var taken := []
+	for tg: CrewTag in level.tags:
+		if tg.taken:
+			taken.append(tg.index)
+	cfg.set_value("run", "tags", taken)
 	cfg.save(SAVE_PATH)
 
 
@@ -984,6 +1085,11 @@ func _load_run() -> bool:
 	run_time = float(cfg.get_value("run", "time", 0.0))
 	falls = int(cfg.get_value("run", "falls", 0))
 	fallen_m = float(cfg.get_value("run", "fallen", 0.0))
+	for i in cfg.get_value("run", "tags", []):
+		if int(i) >= 0 and int(i) < level.tags.size():
+			level.tags[int(i)].set_taken(true)
+	hud.tags = _tag_count()
+	_new_unlocks.clear()
 	_hints = Zones.height_m(pos.y) < 25.0
 	_summit_reached = false
 	return true
@@ -1134,6 +1240,16 @@ func _routecheck() -> void:
 	print("[route] stuck stands: %d" % res.stuck.size())
 	for k in spots:
 		print("[route]   stuck near %s" % spots[k])
+	# crew tags: each must be reachable, and off the main route (a detour, not a freebie)
+	for tg: CrewTag in level.tags:
+		var gp := tg.grab_point()
+		var r := rc.reach_point(level.start_pos + Vector2(0, -2), gp)
+		var near := INF
+		for n in res.path:
+			var np: Vector2 = rc.stands[n] if n >= 0 else rc.anchors[-n - 1]
+			near = minf(near, np.distance_to(gp))
+		print("[route] tag %d %-30s reachable=%s via %s (%.0f px)  nearest route node %.0f px" % [
+			tg.index + 1, tg.crew_name, r.ok, r.via, r.dist, near])
 	# every place the worker can come to rest
 	var t1 := Time.get_ticks_msec()
 	var fast := OS.has_environment("DW_FAST")
@@ -1195,7 +1311,9 @@ func _routecheck() -> void:
 
 
 func _flowtest() -> void:
+	print("[flow] fresh boot: best=%.0f has save=%s continue shown=%s" % [best_m, _has_saved_run(), menus._continue_btn.visible])
 	_enter_menu()
+	print("[flow] menu on boot: continue shown=%s best label='%s'" % [menus._continue_btn.visible, menus._best_label.text])
 	await get_tree().create_timer(1.0).timeout
 	_on_new_climb()
 	await get_tree().create_timer(3.0).timeout
@@ -1212,10 +1330,50 @@ func _flowtest() -> void:
 	player.teleport(Vector2(1000, -3000))
 	await get_tree().create_timer(3.0).timeout
 	print("[flow] falls=%d fallen=%.0f" % [falls, fallen_m])
+	# crew tags: grab two by touching them, then the save keeps them
+	if "--tagshots" in OS.get_cmdline_user_args():
+		for i in level.tags.size():
+			player.teleport(level.tags[i].global_position + Vector2(-150, 60))
+			player.freeze = true
+			cam.snap_to(level.tags[i].global_position + Vector2(-60, 0))
+			await get_tree().create_timer(0.8).timeout
+			get_viewport().get_texture().get_image().save_png("user://shot_tag_%d.png" % i)
+			player.freeze = false
+	for i in 2:
+		player.teleport(level.tags[i].grab_point() + Vector2(0, 8))
+		await get_tree().process_frame
+		await get_tree().process_frame
+	if "--tagshots" in OS.get_cmdline_user_args():
+		await get_tree().create_timer(0.4).timeout
+		get_viewport().get_texture().get_image().save_png("user://shot_toast.png")
+	print("[flow] tags taken=%d hud=%d toast=%s best tags=%d" % [_tag_count(), hud.tags, hud._toasts.size() > 0, tags_best])
+	player.teleport(Vector2(1000, -3000))
+	await get_tree().create_timer(1.0).timeout
+	# a long drop: pretend the last solid footing was 5000 px up
+	player.teleport(level.start_pos)
+	await get_tree().create_timer(0.5).timeout
+	_last_stable_y = level.start_pos.y - 5000.0
+	_stable_t = 0.0
+	await get_tree().create_timer(0.6).timeout
+	print("[flow] long fall: falls=%d long_way=%s" % [falls, unlocked.has("long_way")])
 	_on_main_menu()
 	print("[flow] menu, has save=%s" % _has_saved_run())
+	menus._main.get_meta("first_btn").pressed.emit()
+	print("[flow] new climb asks first: confirm=%s title='%s'" % [menus._confirm.visible, menus._confirm_title.text])
+	if "--tagshots" in OS.get_cmdline_user_args():
+		await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("user://shot_confirm.png")
+	menus._cancel_confirm()
+	print("[flow] cancelled: main=%s state=%d" % [menus._main.visible, state])
+	menus.achievements_pressed.emit()
+	print("[flow] achievements screen=%s rows=%d" % [menus._achievements.visible, _achievement_rows().size()])
+	if "--tagshots" in OS.get_cmdline_user_args():
+		await get_tree().process_frame
+		await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("user://shot_ach.png")
+	menus._close_achievements()
 	_on_continue()
-	print("[flow] continued at %s" % player.global_position)
+	print("[flow] continued at %s tags=%d" % [player.global_position, _tag_count()])
 	# fly out of the hatch far too fast (this used to send you back to the start)
 	player.teleport(Vector2(840, Zones.SUMMIT_Y + 170.0), Vector2(150, -2600))
 	await get_tree().create_timer(0.6).timeout
@@ -1225,9 +1383,26 @@ func _flowtest() -> void:
 	_skip_down = true
 	await get_tree().create_timer(1.5).timeout
 	_skip_down = false
-	print("[flow] ending state=%d best=%.0f card=%s" % [state, best_m, menus.is_open()])
+	if "--tagshots" in OS.get_cmdline_user_args():
+		await get_tree().create_timer(0.5).timeout
+		get_viewport().get_texture().get_image().save_png("user://shot_card.png")
+	print("[flow] ending state=%d best=%.0f card=%s earned='%s' unlocked=%s" % [state, best_m, menus.is_open(), menus._ending_earned.text, unlocked.keys()])
 	_on_restart()
-	print("[flow] restarted pos=%s state=%d" % [player.global_position, state])
+	var saved := ConfigFile.new()
+	saved.load(SAVE_PATH)
+	print("[flow] restarted pos=%s state=%d (intro=%d) best=%.0f saved best=%.0f hud best=%.0f" % [player.global_position, state,
+		State.INTRO, best_m, float(saved.get_value("best", "height", -1.0)), hud.best_m])
+	# restart from the pause menu, mid-climb
+	_skip_down = true
+	await get_tree().create_timer(2.5).timeout
+	_skip_down = false
+	player.teleport(Vector2(1000, -3000))
+	await get_tree().create_timer(1.0).timeout
+	_pause()
+	print("[flow] paused mid-climb best=%.0f" % best_m)
+	_on_restart()
+	await get_tree().create_timer(0.5).timeout
+	print("[flow] restart from pause: paused=%s state=%d best=%.0f has save=%s" % [get_tree().paused, state, best_m, _has_saved_run()])
 	get_tree().quit()
 
 

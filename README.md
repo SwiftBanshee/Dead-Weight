@@ -25,7 +25,9 @@ Steel with a cyan rim holds the hook: shelf beams, gantries, pipe clamps, crane 
 - **Bucket elevators**: in the Belt Room, hook a tray and it carries you.
 - **Hazards**: rotating cogs, stamping presses, pistons, swinging chains, heat vents and boiler steam (up, sideways and down; boiler gauges climb into the red before each blast), molten drips, oil-slick surfaces, crumbling planks, falling scrap (with a warning before each drop), strong gusting wind, and smoke that blacks out the view.
 - **Sections**: Warehouse → Assembly Line → Furnace → Shaft → Boiler Room → Belt Room → Foundry → Smokestack → Chimney, then out through the roof hatch (about 1700 m). Each section adds one new idea and they get harder going up. No floor spans the building, so a bad fall can take you a long way down. A New Climb opens with a short film: night over the Hollow, the camera falling down the whole tower to the worker sat by the wrecked lift at the bottom. You win by getting onto the roof, which plays the ending: out of the hatch in slow motion, a walk to the edge, sunrise, then the title. Hold any key for about a second to skip either one. There are no checkpoints.
-- **Saving**: your climb (position, time, falls) is saved every 5 s, when you pause and when you quit. Continue resumes it. Personal best is stored separately.
+- **Crew tags**: five lost crew ID tags hang in awkward spots off the route (Lift 3's shaft, a furnace vent mouth, the oiled shaft wall, under the foundry drips, beside a sheared chimney bolt). Touch one to take it. Found tags are saved with the climb.
+- **Achievements** (kept forever): Out of the Hollow (reach the roof), Clean Shift (no falls), Clocked Out Early (under 10 min), Roll Call (all five tags in one climb), Long Way Down (survive a 300 m fall). See them from the main menu; new ones pop up in play and are listed on the ending card.
+- **Saving**: your climb (position, time, falls, tags) is saved every 5 s, when you pause and when you quit. Continue resumes it. New Climb and Restart wipe the saved climb and the personal best (after a confirm) and replay the opening; achievements are kept.
 
 ## Code map
 - `scripts/main.gd`: states, height and falls tracking, audio mix, saving
@@ -41,5 +43,5 @@ godot --headless --path . -- --selftest   # physics + reachability checks
 godot --path . -- --flowtest              # menu/pause/continue/ending flow
 godot --path . -- --shots                 # screenshots of each section to user://
 godot --path . -- --perftest              # frame time at every 75 m of the climb, uncapped, and what costs the most
-godot --headless --path . -- --routecheck # proves a route to the roof; checks every resting place has a hold in reach or an edge to drop off, no seams, and that each stage has only one way up
+godot --headless --path . -- --routecheck # proves a route to the roof; checks every resting place has a hold in reach or an edge to drop off, no seams, that each stage has only one way up, and that every crew tag can be reached off the route
 ```
