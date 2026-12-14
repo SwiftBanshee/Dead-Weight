@@ -1,7 +1,7 @@
 class_name Player
 extends RigidBody2D
 ## The maintenance worker. No jumping: all vertical progress comes from the grappling hook,
-## swinging, reeling, environmental forces and throwing loads.
+## swinging, reeling and environmental forces.
 ##
 ## Movement uses a custom integrator so gravity, the rope constraint and external forces
 ## are applied in one predictable place every physics tick.
@@ -11,8 +11,6 @@ signal hook_fired
 signal hook_attached(pos: Vector2)
 signal hook_missed(pos: Vector2)
 signal hook_released
-signal picked_up(crate: Node)
-signal thrown(crate: Node)
 signal brake_ripped(pos: Vector2)
 
 const GRAVITY := 900.0
@@ -30,8 +28,6 @@ const WALK_SPEED := 95.0
 const AIR_CONTROL := 30.0
 const DRAG := 0.00038          # quadratic air drag -> terminal velocity ~1540 px/s
 const ROPE_STIFFNESS := 0.35   # Baumgarte factor for rope length correction
-const PICKUP_RANGE := 40.0
-const THROW_IMPULSE := 620.0
 const BRAKE_DECEL := 3200.0    # most a stone-wall hook can slow you per second (px/s^2)
 const BRAKE_DAMP := 5.0        # stone hooks kill swinging
 const BRAKE_RIP := MAX_ROPE + 260.0
@@ -65,8 +61,6 @@ var rope_tension := 0.0
 var rope_taut := false
 var _reel_accum := 0.0
 
-var carried = null
-var load_mass := 0.0
 
 var grounded := false
 var ground_body: Object = null
@@ -126,7 +120,7 @@ func _ready() -> void:
 ## ------------------------------------------------------------------ public helpers
 
 func total_mass() -> float:
-	return BASE_MASS + load_mass
+	return BASE_MASS
 
 
 func add_external_force(f: Vector2) -> void:
@@ -150,8 +144,6 @@ func rope_points() -> PackedVector2Array:
 
 func teleport(pos: Vector2, vel := Vector2.ZERO) -> void:
 	detach(false)
-	if carried:
-		_drop_carried_in_place()
 	var t := Transform2D(0.0, pos)
 	PhysicsServer2D.body_set_state(get_rid(), PhysicsServer2D.BODY_STATE_TRANSFORM, t)
 	PhysicsServer2D.body_set_state(get_rid(), PhysicsServer2D.BODY_STATE_LINEAR_VELOCITY, vel)
@@ -220,17 +212,9 @@ func _physics_process(delta: float) -> void:
 			hook_state = Hook.RETRACTING
 	_grapple_held = want_grapple
 
-	if controls_enabled and Input.is_action_just_pressed("interact"):
-		if carried:
-			throw_carried()
-		else:
-			try_pickup()
-
 	_update_hook_projectile(delta)
 	if hook_state == Hook.ATTACHED:
 		_update_reel(delta)
-	if carried:
-		carried.global_position = global_position + Vector2(-facing * 7.0, 2.0)
 	_update_visual_state(delta)
 
 
@@ -365,83 +349,6 @@ func _wrap_fixed_length() -> float:
 		total += prev.distance_to(w.p)
 		prev = w.p
 	return total
-
-
-## ------------------------------------------------------------------ carrying
-
-func try_pickup() -> bool:
-	var best = null
-	var best_d := PICKUP_RANGE
-	for c in get_tree().get_nodes_in_group("crate"):
-		if c.carried:
-			continue
-		var d: float = c.global_position.distance_to(global_position)
-		if d < best_d:
-			best_d = d
-			best = c
-	if best == null:
-		return false
-	carried = best
-	load_mass = best.load_mass
-	mass = total_mass()
-	best.set_carried(true, self)
-	picked_up.emit(best)
-	return true
-
-
-func throw_carried() -> void:
-	if carried == null:
-		return
-	var c = carried
-	var dir := aim_world - global_position
-	var gentle := dir.length() < 50.0
-	dir = dir.normalized() if dir.length() > 0.1 else Vector2(facing, -0.3).normalized()
-	var impulse := THROW_IMPULSE * (0.25 if gentle else 1.0)
-	var release_pos := global_position + dir * 14.0
-	if not _point_free(release_pos, 8.0):
-		release_pos = global_position
-	carried = null
-	load_mass = 0.0
-	mass = total_mass()
-	var crate_vel: Vector2 = linear_velocity + dir * (impulse / c.load_mass)
-	# throwing toward a hoist hopper close by lobs the crate on an arc that drops it in
-	var lob := _hopper_lob(release_pos, dir, c)
-	if lob != Vector2.INF:
-		crate_vel = lob
-		impulse = lob.length() * c.load_mass
-	# conservation of momentum: the worker recoils away from the throw
-	var recoil := -dir * (impulse / BASE_MASS)
-	_external_impulse_vel += recoil
-	c.set_carried(false, self)
-	c.release(release_pos, crate_vel, self)
-	thrown.emit(c)
-
-
-## A throw aimed roughly at a nearby hopper: the launch velocity that lands the crate in it.
-func _hopper_lob(from: Vector2, dir: Vector2, c) -> Vector2:
-	var g: float = float(ProjectSettings.get_setting("physics/2d/default_gravity", 980.0)) * c.gravity_scale
-	var best := Vector2.INF
-	var best_d := 240.0
-	for l in get_tree().get_nodes_in_group("lift"):
-		var mouth: Vector2 = l.basket.global_position + Vector2(l.basket_rect.size.x * 0.5, 14.0)
-		var to: Vector2 = mouth - from
-		if to.length() > best_d or to.length() < 8.0:
-			continue
-		if dir.dot(to.normalized()) < 0.6:          # within about 50 degrees of the hopper
-			continue
-		var t := clampf(to.length() / 260.0, 0.3, 0.6)
-		best = Vector2(to.x / t, (to.y - 0.5 * g * t * t) / t)
-		best_d = to.length()
-	return best
-
-
-func _drop_carried_in_place() -> void:
-	var c = carried
-	carried = null
-	load_mass = 0.0
-	mass = total_mass()
-	c.set_carried(false, self)
-	c.release(global_position, linear_velocity, self)
 
 
 func _point_free(p: Vector2, r: float) -> bool:

@@ -2,14 +2,14 @@ class_name RouteCheck
 ## Dev tool: proves the climb can be done and can't strand you. Run main with --routecheck.
 ##
 ## 1. Route search, using a player's rules:
-##    * standing, you walk along a floor (stepping over lips up to 5 px), ride a hoist deck to
-##      its top, or hook any hold within rope range and line of sight
+##    * standing, you walk along a floor (stepping over lips up to 5 px), or hook any hold
+##      within rope range and line of sight
 ##    * hanging from a hold you can swing anywhere on the rope's circle, a little above the
 ##      anchor (pumping + release), and from there hook another hold or drop onto a floor
 ##    * moving holds (trolleys, trays, locks) count anywhere in their motion envelope
 ## 2. Softlocks, checked the strict way, with the real hook:
 ##    * every place the worker can come to rest (found by rolling a worker-sized ball off every
-##      edge, into every gap and pit), every floor, every hoist deck (bottom and top) and every
+##      edge, into every gap and pit), every floor and every
 ##      moving platform end must have a fixed hold that a real hook shot from there reaches,
 ##      clearly above. So there is always something to hook, wherever you end up.
 ##    * and from every floor there must be a way on up (a standing spot 160 px higher)
@@ -31,12 +31,9 @@ var _grid_s := {}
 var _grid_a := {}
 var _ray := PhysicsRayQueryParameters2D.new()
 var _shape_q := PhysicsShapeQueryParameters2D.new()
-var skip_lifts: Array[int] = []     # hoists to leave out (proving one is required)
 var banned := {}                    # hold owners left out (finding a second route)
 var crumble_stand := {}      # stand index -> true when it is on a crumbling plank
 var stand_plat := {}         # stand index -> platform id (>= 0), -1 for scratch points
-var lift_of_bottom := {}     # stand index -> hoist index (bottom deck stands)
-var lift_tops := {}          # hoist index -> Array of stand indices on its top deck
 var wedges: Array[Vector2] = []
 var _wedged := false
 
@@ -107,13 +104,6 @@ func _build() -> void:
 		if r in level.crumble_tops:
 			for i in range(first, stands.size()):
 				crumble_stand[i] = true
-	# hoist decks: bottom stands ride up to the top stands
-	for li in level.lifts.size():
-		var L: Dictionary = level.lifts[li]
-		var deck: Rect2 = L.deck
-		for i in _stand_row(deck, 100000 + li * 2):
-			lift_of_bottom[i] = li
-		lift_tops[li] = _stand_row(Rect2(deck.position - Vector2(0, L.rise), deck.size), 100001 + li * 2)
 	for hi in level.static_holds.size():
 		var r := level.static_holds[hi]
 		var pts: Array[Vector2] = []
@@ -194,8 +184,6 @@ func _search(start_id: int, goal_y: float, max_y: float) -> Dictionary:
 			for i in _near(_grid_s, p, 40.0):
 				if absf(stands[i].y - p.y) < STEP and stands[i].distance_to(p) < 40.0 and _los(p + Vector2(0, -6), stands[i] + Vector2(0, -6)):
 					out.append(i)
-			if lift_of_bottom.has(id) and not (lift_of_bottom[id] in skip_lifts):
-				out.append_array(lift_tops[lift_of_bottom[id]])
 			for j in _near(_grid_a, p, ROPE):
 				if banned.has(anchor_owner[j]):
 					continue
@@ -292,7 +280,7 @@ func hold_overhead(p: Vector2) -> bool:
 	return false
 
 
-## Every place to check: floors, ball rest spots, hoist decks at both ends, moving platform
+## Every place to check: floors, ball rest spots, moving platform
 ## ends. Returns the ones with no hold overhead.
 func no_hold_spots(extra: Array[Vector2]) -> Array[Vector2]:
 	var spots: Array[Vector2] = []

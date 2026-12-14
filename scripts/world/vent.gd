@@ -1,7 +1,7 @@
 class_name HeatVent
 extends Node2D
 ## Periodic blast of superheated air, up, sideways or down. Force is fixed, so a heavier
-## climber is moved less: drop your load to ride it, carry one to resist it.
+## climber is moved less.
 ## Everything is built in the vent's local frame (local up = blast direction).
 
 const FORCE := 3900.0
@@ -89,9 +89,6 @@ func _physics_process(delta: float) -> void:
 	if blasting:
 		for p in get_tree().get_nodes_in_group("player"):
 			_push(p)
-		for c in get_tree().get_nodes_in_group("crate"):
-			if not c.carried and _inside(c.global_position) >= 0.0:
-				c.apply_central_force(dir * FORCE * 0.7)
 	queue_redraw()
 
 

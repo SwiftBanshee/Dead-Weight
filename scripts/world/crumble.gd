@@ -58,9 +58,6 @@ func _physics_process(delta: float) -> void:
 			weight += p.total_mass()
 		elif p.hook_state == Player.Hook.ATTACHED and p.anchor_body == self and p.rope_taut:
 			weight += p.total_mass() * 0.6
-	for c in get_tree().get_nodes_in_group("crate"):
-		if not c.carried and top.has_point(c.global_position):
-			weight += c.load_mass
 	if weight > 0.0:
 		_load_time += delta * (weight / Player.BASE_MASS)
 		if _load_time > 0.15 and fmod(_load_time, 0.35) < delta * 2.0:

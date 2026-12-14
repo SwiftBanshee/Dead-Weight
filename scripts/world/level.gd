@@ -4,10 +4,10 @@ extends Node2D
 ## Coordinates: x 0..1600, ground at y = 0, the roof (the way out) at y = TOP (up is negative).
 ##
 ## Stages, each with its own machine and its own new idea, harder as you go:
-##   1 Warehouse      learn to move: rack shelves, a freight hoist, the crane
-##   2 Assembly Line  move blocks: carry crates past the presses into freight hoists
+##   1 Warehouse      learn to move: rack shelves, the gantry, the crane
+##   2 Assembly Line  swing past the presses and out the end of each line
 ##   3 Furnace        vents blowing up, sideways and down
-##   4 Shaft          stone, bolts and wind; the cargo hoist at its foot needs a crate from below
+##   4 Shaft          stone, bolts and wind above the cargo dock
 ##   5 Boiler Room    steam jets with pressure gauges, pipe clamps, a steam piston
 ##   6 Belt Room      bucket elevators and drive belts that carry you if you hook a tray
 ##   7 Foundry        ladles of molten metal on overhead tracks, molten drips
@@ -34,8 +34,6 @@ var static_holds: Array[Rect2] = []    # route checker data
 var dynamic_holds: Array[Rect2] = []
 var stand_tops: Array[Rect2] = []
 var crumble_tops: Array[Rect2] = []
-var lifts: Array[Dictionary] = []      # hoists: {deck (bottom), rise, key}
-var key_lifts: Array[int] = []         # hoists the route can't do without (each needs a crate)
 var platform_movers: Array[Dictionary] = []   # moving platforms you can stand on: {a, b, size}
 var start_pos := Vector2(330, -10)
 var crane_test_spot := Vector2(1100, -1420)
@@ -323,29 +321,6 @@ func paternoster(a: Vector2, b: Vector2, n: int, speed: float) -> void:
 	dynamic_holds.append(p.envelope())
 
 
-## A freight hoist. The deck (110 wide) sits flush on the end of a floor whose top is floor_y;
-## its load hopper hangs beside it over the open drop, on the `side` the floor ends (+1 right).
-## The floor must end exactly at the deck's outer edge. Returns the deck's top at the top of
-## its travel: put the landing flush with that, on the other side from the hopper.
-func lift(deck_x: float, floor_y: float, rise: float, side := 1, ratio := 2.5, deadweight := 1.0, power := 1.0, is_key := false, land := 0) -> float:
-	var deck := Rect2(deck_x, floor_y - CounterweightLift.DECK_H, 110, CounterweightLift.DECK_H)
-	var hx := deck_x + 120.0 if side > 0 else deck_x - 86.0
-	var hopper := Rect2(hx, floor_y + 6.0, 76, 44)
-	var l := CounterweightLift.new().setup(deck, hopper, rise, 240.0, ratio)
-	l.platform_mass = deadweight
-	l.power = power * 2.0
-	l.key = is_key
-	l.land_side = float(land if land != 0 else -side)
-	l.dock = Vector2(deck_x - 30.0 if side > 0 else deck_x + 140.0, floor_y - 12.0)
-	add_child(l)
-	lifts.append({"deck": deck, "rise": rise, "key": is_key})
-	if is_key:
-		key_lifts.append(lifts.size() - 1)
-	var dd := _decor_at(floor_y)
-	dd.sign_text(Vector2(hx - 4, floor_y + 70), "HOPPER", 12, Color(0.9, 0.7, 0.3, 0.5))
-	return deck.position.y - rise
-
-
 ## A second way up a stage: holds alternating between two x positions every `step` px,
 ## from y_from up to y_to. kind 0 = pipe clamps, 1 = bolts.
 func column(xa: float, xb: float, y_from: float, y_to: float, step := 240.0, kind := 0) -> void:
@@ -392,10 +367,6 @@ func molten(x: float, y: float, imin: float, imax: float) -> void:
 	add_child(s)
 
 
-func crate(pos: Vector2, kind := Crate.Kind.CRATE) -> void:
-	add_child(Crate.new().setup(pos, kind))
-
-
 func lamp(pos: Vector2, c: Color, r := 170.0, flick := 0.08, fixture := true) -> void:
 	add_child(Lamp.new().setup(pos, c, r, flick, fixture))
 
@@ -420,7 +391,7 @@ func _shell() -> void:
 
 ## ---------------------------------------------------------------- 1. WAREHOUSE
 ## A slow start, one lesson per bay, each with its sign and a short fall if it goes wrong:
-##   hook + reel  ->  swing  ->  the freight hoist  ->  the crane  ->  climb out.
+##   hook + reel  ->  swing  ->  the gantry  ->  the crane  ->  climb out.
 ## Every floor has a shelf or a beam within reach overhead.
 
 func _warehouse() -> void:
@@ -436,11 +407,10 @@ func _warehouse() -> void:
 	d.sign_text(Vector2(110, -96), "HOLD W TO REEL IN. S LETS ROPE OUT.", 16, tip)
 	steel(380, -250, 220)
 	steel(380, -480, 220)
-	crate(Vector2(160, -20))
 	lamp(Vector2(380, -300), Color(0.6, 0.85, 1.0), 200.0)
 	# a loading gantry over the far end of the floor
 	steel(1380, -300, 160)
-	hanger(1450, -880, 70)                   # from the gantry, swing in onto the hoist deck
+	hanger(1450, -880, 70)                   # from the gantry, swing in onto the mezzanine
 	lamp(Vector2(1380, -350), Color(0.6, 0.85, 1.0), 160.0)
 
 	# lesson 2: swing across to the next rack (the floor is right below if you miss)
@@ -451,18 +421,23 @@ func _warehouse() -> void:
 	steel(860, -800, 180)                    # its top shelf runs straight onto the mezzanine
 	lamp(Vector2(860, -620), Color(0.6, 0.85, 1.0), 170.0)
 
-	# lesson 3: the mezzanine, with a crate waiting by the hoist
-	rust(950, -800, 1190, 30)
-	crate(Vector2(1120, -812))
+	# lesson 3: the mezzanine
+	rust(950, -800, 1300, 30)
 	hanger(880, -1060, 80)
 	hanger(1150, -1060, 80)
 
-	# lesson 4: the freight hoist
-	d.sign_text(Vector2(960, -1180), "[E] PICKS UP A CRATE. [E] AGAIN THROWS IT.", 14, tip)
-	d.sign_text(Vector2(960, -1156), "STAND ON THE HOIST DECK, TOSS THE CRATE", 14, tip)
-	d.sign_text(Vector2(960, -1132), "INTO THE HOPPER BESIDE IT. AIM CLOSE FOR A SOFT TOSS.", 14, tip)
-	var top := lift(1190.0, -800.0, 600.0, 1, 2.5, 1.0, 1.0, true)
-	rust(960, top, 1190, 30)                 # hoist landing, flush with the deck at the top
+	# lesson 4: climb the gantry, hold to hold, up to the crane landing
+	d.sign_text(Vector2(960, -1180), "LET GO AT THE TOP OF A SWING", 14, tip)
+	d.sign_text(Vector2(960, -1156), "AND HOOK THE NEXT BEAM ON THE WAY UP.", 14, tip)
+	var top := -1404.0
+	hanger(1300, -1290, 80)
+	steel(1420, -1560, 110)
+	rust(960, top, 1190, 30)                 # crane landing
+	# or the clamps up the back wall, left of the crane's run
+	hanger(580, -1090, 70)
+	hanger(400, -1330, 70)
+	hanger(320, -1600, 70)
+	hanger(470, -1860, 70)
 	crane_test_spot = Vector2(1100, top - 12)
 	steel(1080, top - 300, 140)
 	lamp(Vector2(1240, -900), Color(1.0, 0.7, 0.35), 170.0, 0.1)
@@ -484,13 +459,13 @@ func _warehouse() -> void:
 
 
 ## ---------------------------------------------------------------- 2. ASSEMBLY LINE
-## Two production lines, each ending at a freight hoist. The first needs two crates in its hopper.
-## Up the right-hand wall there is a harder way: bolts and a rotten plank, no crates needed.
+## Two production lines under the presses, each climbed out past the end of the line.
+## Up the right-hand wall there is a harder way: bolts and a rotten plank.
 
 func _assembly() -> void:
 	var d := decor_by_zone[1]
 	d.sign_text(Vector2(110, -3020), "SECTOR 02 / ASSEMBLY LINE", 26, Color(1.0, 0.78, 0.3, 0.5))
-	d.sign_text(Vector2(110, -2992), "THIS HOIST NEEDS TWO CRATES IN ITS HOPPER.", 16, Color(1.0, 0.8, 0.4, 0.5))
+	d.sign_text(Vector2(110, -2992), "THE PRESSES DON'T WAIT. NEITHER SHOULD YOU.", 16, Color(1.0, 0.8, 0.4, 0.5))
 	d.pipe(Vector2(60, -3450), Vector2(1540, -3420), 20)
 	d.pipe(Vector2(60, -4350), Vector2(1540, -4380), 24)
 	d.cable(Vector2(100, -5000), Vector2(1500, -4950), 200)
@@ -499,34 +474,34 @@ func _assembly() -> void:
 	steel(1250, -2760, 120)
 	steel(1080, -2620, 100)
 
-	# line 1: crates off the line, stacked under the presses, carried to the hoist deck
-	rust(WALL, -2716, 830, 30)
-	crate(Vector2(200, -2728))
-	crate(Vector2(330, -2728))
-	crate(Vector2(460, -2728))
+	# line 1: under the presses, then up past the end of the line
+	rust(WALL, -2716, 940, 30)
 	press(300, -3000, 210)
 	press(560, -3000, 210, 0.5)
 	hanger(150, -2960, 80)
 	hanger(720, -2960, 80)
-	var top1 := lift(830.0, -2716.0, 600.0, 1, 1.85, 3.0, 3.0)
+	steel(900, -3200, 110)
+	hanger(980, -3420, 80)
+	var top1 := -3320.0
 	rust(560, top1, 830, 30)
 	steel(700, top1 - 260, 120)
 	lamp(Vector2(900, -2800), Color(1.0, 0.78, 0.35), 180.0, 0.1)
 
-	# line 2: under two presses, to the second hoist
-	rust(310, -3800, 1120, 30)
-	crate(Vector2(1000, -3812))
+	# line 2: under two presses, then up the far end of the line
+	rust(200, -3800, 1120, 30)
 	press(850, -4090, 210)
 	press(650, -4090, 210, 0.5)
 	hanger(1080, -3940, 80)
 	hanger(420, -4060, 80)
 	hanger(1210, -3760, 80)                  # round the end of line 2 onto its floor
-	var top2 := lift(310.0, -3800.0, 700.0, -1, 2.5)
+	steel(250, -4300, 110)
+	hanger(330, -4590, 70)
+	var top2 := -4504.0
 	rust(420, top2, 720, 30)
 	steel(560, top2 - 270, 120)
 	lamp(Vector2(360, -3880), Color(1.0, 0.78, 0.35), 160.0, 0.1)
 
-	# the hard way up the right-hand wall: no crates, small bolts, a rotten plank
+	# the hard way up the right-hand wall: small bolts, a rotten plank
 	steel(1350, -3080, 110)
 	bolt(1420, -3360)
 	bolt(1300, -3620)
@@ -537,12 +512,10 @@ func _assembly() -> void:
 	bolt(1180, -4880)
 	steel(960, -5080, 110)
 
-	# the dispatch shelf: the crate the cargo hoist above the furnace will need
+	# the dispatch shelf: a rest before the furnace
 	hanger(380, -5000, 90)
 	hanger(450, -5300, 70)
 	rust(WALL, -5240, 360, 50)
-	crate(Vector2(200, -5262))
-	d.sign_text(Vector2(75, -5320), "CARGO HOIST ABOVE THE FURNACE NEEDS A LOAD. TAKE THIS.", 14, Color(0.9, 0.7, 0.3, 0.6))
 	hanger(200, -5480, 80)
 	steel(520, -5420, 140)
 	steel(430, -5680, 120)                  # hangs past the furnace floor: swing right onto it
@@ -554,7 +527,7 @@ func _assembly() -> void:
 func _furnace() -> void:
 	var d := decor_by_zone[2]
 	d.sign_text(Vector2(110, -5900), "SECTOR 03 / SMELT LINE", 26, Color(1.0, 0.6, 0.25, 0.5))
-	d.sign_text(Vector2(110, -5872), "VENTS BLOW THE LIGHT AROUND. HEAVY LOADS HOLD YOU DOWN.", 18, Color(1.0, 0.75, 0.4, 0.45))
+	d.sign_text(Vector2(110, -5872), "VENTS BLOW YOU AROUND. RIDE THEM UP.", 18, Color(1.0, 0.75, 0.4, 0.45))
 	d.pipe(Vector2(60, -6000), Vector2(1540, -5950), 30, Color(0.18, 0.08, 0.04))
 	d.pipe(Vector2(60, -7100), Vector2(1540, -7180), 26, Color(0.18, 0.08, 0.04))
 	d.pipe(Vector2(1450, -5400), Vector2(1450, -8000), 18, Color(0.16, 0.07, 0.04))
@@ -601,18 +574,20 @@ func _furnace() -> void:
 
 
 ## ---------------------------------------------------------------- 4. SHAFT
-## The cargo hoist at the bottom needs the crate from the assembly line. Then stone, bolts,
-## swinging locks, a service cage and the wind.
+## The cargo dock at the bottom, then stone, bolts, swinging locks, a service cage and the wind.
 
 func _shaft() -> void:
 	var d := decor_by_zone[3]
-	# cargo hoist: the only way across the gap below the shaft
+	# cargo dock and the gantry above it
 	rust(1050, -8000, 1330, 50)
-	var ctop := lift(1220.0, -8000.0, 560.0, 1, 2.5, 1.0, 1.8, true, 1)
+	var ctop := -8564.0
 	rust(1330, ctop, W - WALL, 30)
-	hanger(1110, -8250, 80)                    # something to hook on the dock, going nowhere
-	d.sign_text(Vector2(1060, -8130), "CARGO HOIST", 22, Color(0.9, 0.7, 0.3, 0.6))
-	d.sign_text(Vector2(1060, -8106), "NO LOAD IN THE HOPPER, NO RIDE.", 14, Color(0.9, 0.7, 0.3, 0.55))
+	hanger(1110, -8250, 80)
+	steel(1250, -8450, 100)
+	hanger(1290, -8680, 70)
+	hanger(960, -8300, 70)                     # or up the left of the dock into the throat
+	hanger(1000, -8590, 70)
+	d.sign_text(Vector2(1060, -8130), "CARGO DOCK", 22, Color(0.9, 0.7, 0.3, 0.6))
 	lamp(Vector2(1300, -8100), Color(1.0, 0.75, 0.35), 170.0, 0.1)
 	steel(1250, -8760, 110)
 	hanger(1430, -8810, 70)

@@ -40,9 +40,6 @@ func _physics_process(delta: float) -> void:
 		_center = p.global_position
 		if rect.has_point(p.global_position):
 			p.add_external_force(f)
-	for c in get_tree().get_nodes_in_group("crate"):
-		if not c.carried and rect.has_point(c.global_position):
-			c.apply_central_force(f * 0.5)
 	for i in _streaks.size():
 		var s: Vector3 = _streaks[i]
 		s.x = fposmod(s.x + gust * 900.0 * s.z * delta, WINDOW.x)

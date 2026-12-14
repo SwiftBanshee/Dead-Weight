@@ -56,8 +56,6 @@ func _setup_input() -> void:
 	_add_key("reel_out", [KEY_S, KEY_SHIFT, KEY_DOWN])
 	_add_key("swing_left", [KEY_A, KEY_LEFT])
 	_add_key("swing_right", [KEY_D, KEY_RIGHT])
-	_add_key("interact", [KEY_E, KEY_F])
-	_add_mouse("interact", MOUSE_BUTTON_RIGHT)
 	_add_key("pause", [KEY_ESCAPE, KEY_P])
 
 

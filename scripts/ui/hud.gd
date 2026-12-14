@@ -87,7 +87,7 @@ func _draw() -> void:
 		var lines := [
 			"HOLD LEFT MOUSE  fire & hang on   |   RELEASE  let go",
 			"W / SPACE  reel in    S  reel out    WHEEL  fine reel",
-			"A / D  pump the swing    E / RIGHT MOUSE  lift / throw a load",
+			"A / D  pump the swing (shuffle when standing)",
 			"STONE WALLS  hook them to slow a fall: no swinging, no reeling in",
 		]
 		for i in lines.size():

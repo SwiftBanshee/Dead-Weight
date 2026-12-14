@@ -35,7 +35,6 @@ var _was_fast_fall := false
 var _summit_reached := false
 var _autotest := false
 var _no_cull := false          # tests that teleport the worker around keep every machine awake
-var _pickup_t := -100.0
 var _grit_t := 0.0
 var _spark_t := 0.0
 var _was_warn := false
@@ -148,9 +147,7 @@ func _build_level() -> void:
 		player.hook_attached.connect(_on_hook_attached)
 		player.hook_missed.connect(_on_hook_missed)
 		player.hook_released.connect(func(): Sfx.play("tick", -8.0, 0.7))
-		player.picked_up.connect(_on_picked_up)
 		player.brake_ripped.connect(_on_brake_ripped)
-		player.thrown.connect(func(_c): cam.add_trauma(0.08))
 		rope_view = preload("res://scripts/player/rope_view.gd").new()
 		rope_view.player = player
 		world.add_child(rope_view)
@@ -543,19 +540,7 @@ func _update_play(delta: float) -> void:
 		_hints = false
 	hud.hints_alpha = move_toward(hud.hints_alpha, 1.0 if _hints else 0.0, delta * 0.8)
 
-	# crate prompt
 	hud.prompt = ""
-	if player.carried == null:
-		for c in get_tree().get_nodes_in_group("crate"):
-			if not c.carried and c.global_position.distance_to(p) < Player.PICKUP_RANGE:
-				hud.prompt = "[E] lift  (%s kg)" % ("40" if c.load_mass < 2.0 else "80")
-				hud.prompt_pos = canvas * (c.global_position + Vector2(0, -20))
-				break
-	else:
-		if run_time - _pickup_t < 4.0:
-			hud.prompt = "[E] throw toward cursor"
-			hud.prompt_pos = canvas * (p + Vector2(0, -26))
-
 	_track_falls(delta)
 	_update_audio(delta)
 	_update_smoke(delta)
@@ -688,11 +673,6 @@ func _on_hook_missed(pos: Vector2) -> void:
 		voice.event("miss")
 
 
-func _on_picked_up(c) -> void:
-	_pickup_t = run_time
-	voice.event("pickup_heavy" if c.load_mass > 2.0 else "pickup")
-
-
 func _on_brake_ripped(pos: Vector2) -> void:
 	Sfx.play_at("miss", pos, -4.0, 0.7)
 	fx.sparks(pos, (player.global_position - pos).normalized(), Color(1.0, 0.7, 0.35), 10)
@@ -747,14 +727,6 @@ func _update_voice(delta: float, h: float, z: int) -> void:
 		_say_once("summit")
 	if _smoke_warned:
 		_say_once("smoke")
-	# standing on a hoist deck with nothing in its hopper
-	for l in get_tree().get_nodes_in_group("lift"):
-		if l.key and player.global_position.distance_to(l.platform.global_position) < 380.0 and l.s < 5.0 and player.carried == null:
-			var near_load := false
-			for c in get_tree().get_nodes_in_group("crate"):
-				if c.global_position.distance_to(l.platform.global_position) < 700.0:
-					near_load = true
-			_say_once("gate_nocrate" if not near_load else "gate")
 	# sparks while a stone hook skids
 	_spark_t -= delta
 	if player.brake_slip > 60.0 and _spark_t <= 0.0:
@@ -859,57 +831,7 @@ func _selftest() -> void:
 	Input.action_release("grapple")
 	await get_tree().create_timer(2.0).timeout
 	print("[selftest] after release pos=%s grounded=%s" % [player.global_position, player.grounded])
-	# crate pickup / throw
-	player.teleport(Vector2(180, -20))
-	await get_tree().create_timer(0.5).timeout
-	var got := player.try_pickup()
-	print("[selftest] pickup=%s mass=%.1f" % [got, player.total_mass()])
-	player.aim_world = player.global_position + Vector2(-100, -100)
-	player.throw_carried()
-	await get_tree().create_timer(1.0).timeout
-	print("[selftest] thrown, carried=%s" % [player.carried])
-	# every hoist, for real: stand on the deck, toss crates into the hopper with a normal
-	# throw until it rises, ride it up, walk off onto the landing, then the deck comes back
-	var li := 0
-	for l in get_tree().get_nodes_in_group("lift"):
-		var side := signf(l.basket.global_position.x - l.platform.global_position.x)
-		var deck: Vector2 = l.platform.global_position
-		var thrown := 0
-		var alone_s := 0.0
-		player.teleport(deck + Vector2(55, -12))
-		await get_tree().create_timer(1.0).timeout
-		alone_s = l.s
-		while l.s < 5.0 and thrown < 4:
-			var c = null
-			for cc in get_tree().get_nodes_in_group("crate"):
-				if not cc.carried and not l.basket_area.has_point(cc.global_position) and cc.kind == Crate.Kind.CRATE:
-					c = cc
-			player.teleport(deck + Vector2(100.0 if side > 0 else 10.0, -12))
-			await get_tree().physics_frame
-			c.release(player.global_position + Vector2(0, -6), Vector2.ZERO, null)
-			await get_tree().physics_frame
-			player.try_pickup()
-			await get_tree().create_timer(0.3).timeout
-			player.aim_world = player.global_position + Vector2(side * 40.0, 8.0)
-			player.throw_carried()
-			thrown += 1
-			await get_tree().create_timer(1.5).timeout
-		var t := 0.0
-		while l.s < l.travel - 0.5 and t < 20.0:
-			await get_tree().physics_frame
-			t += 1.0 / 60.0
-		var rode: bool = absf(player.global_position.y - (l.platform.global_position.y - 9.0)) < 6.0
-		var land_dir: float = l.land_side
-		Input.action_press("swing_right" if land_dir > 0 else "swing_left")
-		await get_tree().create_timer(2.5).timeout
-		Input.action_release("swing_right" if land_dir > 0 else "swing_left")
-		var off_x := absf(player.global_position.x - (l.platform.global_position.x + 55.0))
-		var top_y: float = l.plat_rect.position.y - l.travel
-		var landed: bool = off_x > 70.0 and absf(player.global_position.y - (top_y - 9.0)) < 8.0 and player.grounded
-		await get_tree().create_timer(10.0).timeout
-		print("[selftest] hoist %d%s: alone rise=%.0f, crates thrown=%d, top=%s rode=%s, walked off onto landing=%s, deck back down=%s" % [
-			li, " (required)" if l.key else "", alone_s, thrown, t < 20.0, rode, landed, l.s < 1.0])
-		li += 1	# a sideways vent shoves the worker
+	# a sideways vent shoves the worker
 	player.teleport(Vector2(1400, -6150))
 	var x0 := player.global_position.x
 	for i in 300:
@@ -941,7 +863,7 @@ func _selftest() -> void:
 	Input.action_release("reel_in")
 	print("[selftest] brake: reel-in moved %.0f px (should be ~0)" % (y1 - player.global_position.y))
 	Input.action_release("grapple")
-	# warehouse crane: from the hoist landing, hook it as it passes
+	# warehouse crane: from the crane landing, hook it as it passes
 	var crane: Mover = null
 	for n in level.get_children():
 		if n is Mover and (n as Mover).style == Mover.Style.TROLLEY and n.global_position.y > -2600.0:
@@ -1016,12 +938,6 @@ func _routecheck() -> void:
 	print("[route] spots with no hold in reach above: %d  (%d ms)" % [nh.size(), Time.get_ticks_msec() - t1])
 	for k in nh_groups:
 		print("[route]   no hold above %s" % nh_groups[k])
-	# each cargo hoist the route needs must really be needed: without it, no way up
-	for ki in level.key_lifts:
-		var rc2 := RouteCheck.new(level, space)
-		rc2.skip_lifts = [ki]
-		var r2 := rc2.run(level.start_pos + Vector2(0, -2), Zones.SUMMIT_Y - 8.0)
-		print("[route] without cargo hoist %d: ok=%s best=%s  (should be false)" % [ki, r2.ok, r2.best_p])
 	# variety: two routes through every stage that share no holds
 	var path: Array[int] = res.path
 	var used_all := {}

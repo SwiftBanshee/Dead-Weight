@@ -1,7 +1,7 @@
 class_name InnerVoice
 extends Node
 ## The worker's inner monologue: short lines typed out above their head with a mumbled
-## voice. Driven by game events (falls, zones, loads, misses) plus the occasional idle
+## voice. Driven by game events (falls, zones, misses) plus the occasional idle
 ## thought, so long climbs aren't just rope creak. Never repeats a line until its pool
 ## has been used up, and keeps quiet most of the time.
 
@@ -22,15 +22,13 @@ const POOLS := {
 		"Okay. Again. Slower this time."],
 	"recover": ["Back where I was. Don't do that again.", "Caught up with myself."],
 	"impact": ["Ow.", "That'll bruise.", "Ribs. Still there.", "Easy. Easy."],
-	"pickup": ["Forty kilos of dead weight. Lovely.", "Heavy things have their uses."],
-	"pickup_heavy": ["Eighty kilos. My spine files a complaint.", "This drum weighs more than I do."],
 	"hang": ["Arms are going numb.", "Can't hang here all shift.", "Swing, you coward.",
 		"Pick a hold. Any hold."],
 	"new_best": ["Never been this high before.", "New air up here.", "Nobody's been here in years."],
 	"summit": ["Is that... daylight? Through the hatch?"],
 	"smoke": ["Smoke. Can't see a thing. Hold on and wait.", "Brakes are venting again. Stay put.",
 		"Breathe through the sleeve. Wait it out."],
-	"zone_1": ["Assembly line. Everything up here gets carried somewhere. Including me."],
+	"zone_1": ["Assembly line. Mind the presses. Keep swinging."],
 	"zone_2": ["Furnace. Keep moving or cook."],
 	"zone_3": ["The shaft. Nothing up here but bolts and nerve."],
 	"zone_4": ["Boiler room. Watch the needles, not the steam."],
@@ -38,12 +36,10 @@ const POOLS := {
 	"zone_6": ["The foundry. Grab the hanger, never the bucket."],
 	"zone_7": ["The smokestack. Breathe shallow."],
 	"zone_8": ["The chimney. Sky's up there somewhere."],
-	"gate": ["Me on the deck, crate in the hopper. Then up.", "Stand on the deck first. Then toss the crate in the hopper."],
-	"gate_nocrate": ["The hoist won't move without weight in the hopper.", "No crate. ...I left it down on the assembly line, didn't I."],
 	"crumble": ["It's going! Move!", "Don't stop on the rotten ones."],
 	"amb_0": ["Somebody built all this. Then everybody left.", "Shelves full of parts nobody ordered.",
 		"The cranes stopped years ago. The machine didn't.", "Rust everywhere. Even in my teeth."],
-	"amb_1": ["Two crates for one worker. Fair trade.", "The presses never miss. I'd better not either.",
+	"amb_1": ["Keep the swing going. Stopping is what kills you.", "The presses never miss. I'd better not either.",
 		"Whatever they made here, they made a lot of it.", "Every tray goes up. Then it comes back down."],
 	"amb_2": ["Too hot to think. Good. Thinking slows me down.", "The vents breathe like something asleep.",
 		"Sweat in my eyes. Steel in my hands.", "Don't touch the orange. Never touch the orange."],
@@ -63,7 +59,7 @@ const POOLS := {
 
 ## events that may cut the idle-thought queue and speak soon after another line
 const IMPORTANT := ["start", "continue", "first_steel", "first_brake", "fall_big", "fall_small",
-	"recover", "summit", "zone_1", "zone_2", "zone_3", "zone_4", "zone_5", "zone_6", "zone_7", "zone_8", "gate", "gate_nocrate", "crumble", "smoke", "new_best", "brake_rip", "pickup_heavy"]
+	"recover", "summit", "zone_1", "zone_2", "zone_3", "zone_4", "zone_5", "zone_6", "zone_7", "zone_8", "crumble", "smoke", "new_best", "brake_rip"]
 
 const CHARS_PER_S := 34.0
 

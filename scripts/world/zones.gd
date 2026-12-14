@@ -13,7 +13,7 @@ const LIST := [
 		"fog": Color(0.30, 0.30, 0.33), "accent": Color(0.55, 0.75, 1.0), "ember": 0.0, "dust": 1.0,
 	},
 	{
-		"name": "THE ASSEMBLY LINE", "sub": "everything here is carried somewhere",
+		"name": "THE ASSEMBLY LINE", "sub": "the presses never stop",
 		"bottom": -2600.0, "top": -5400.0,
 		"sky_top": Color(0.05, 0.07, 0.08), "sky_bottom": Color(0.14, 0.15, 0.12),
 		"fog": Color(0.28, 0.3, 0.24), "accent": Color(1.0, 0.78, 0.3), "ember": 0.0, "dust": 0.8,
