@@ -9,10 +9,17 @@ var time := 0.0
 var flash := 0.0
 var flash_color := Color(1, 1, 1)
 var smoke := 0.0                 # 0..1 brake smoke
-var cine := 0.0                  # letterbox bars for the ending
+var cine := 0.0                  # letterbox bars for the cutscenes
 var caption := ""
 var caption_alpha := 0.0
 var title_alpha := 0.0
+var title_to := 0.0              # the title fades toward this
+var title_sub := ""
+var black := 0.0                 # fade to black, 0..1
+var black_to := 0.0
+var black_rate := 0.5            # per second
+var skip_k := 0.0                # 0..1 how far a held skip has got
+var skip_hint := 0.0             # alpha of the "hold to skip" hint
 var _font: Font
 var smoke_center := Vector2.ZERO # screen position of the worker (the headlamp keeps a small pocket clear)
 var _fg: Array = []
@@ -33,8 +40,11 @@ func _enter_tree() -> void:
 
 
 func _process(delta: float) -> void:
+	delta /= maxf(Engine.time_scale, 0.05)    # fades run in real time, even in slow motion
 	time += delta
 	flash = maxf(0.0, flash - delta * 1.2)
+	black = move_toward(black, black_to, delta * black_rate)
+	title_alpha = move_toward(title_alpha, title_to, delta * 0.8)
 	queue_redraw()
 
 
@@ -95,12 +105,25 @@ func _draw() -> void:
 		var bar := vp.y * 0.12 * cine
 		draw_rect(Rect2(0, 0, vp.x, bar), Color.BLACK)
 		draw_rect(Rect2(0, vp.y - bar, vp.x, bar), Color.BLACK)
+	if black > 0.001:
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, black))
 	if caption_alpha > 0.01 and caption != "":
 		var cs := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
 		draw_string(_font, Vector2((vp.x - cs.x) * 0.5, vp.y - vp.y * 0.06 * cine + 8.0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.95, 0.91, 0.84, caption_alpha))
 	if title_alpha > 0.01:
 		var ts := _font.get_string_size("DEAD WEIGHT", HORIZONTAL_ALIGNMENT_LEFT, -1, 72)
 		draw_string(_font, Vector2((vp.x - ts.x) * 0.5, vp.y * 0.42), "DEAD WEIGHT", HORIZONTAL_ALIGNMENT_LEFT, -1, 72, Color(0.97, 0.92, 0.84, title_alpha))
+		if title_sub != "":
+			var ss := _font.get_string_size(title_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
+			draw_string(_font, Vector2((vp.x - ss.x) * 0.5, vp.y * 0.42 + 46.0), title_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.85, 0.78, 0.68, title_alpha * 0.85))
+	if skip_hint > 0.01 and cine > 0.5:
+		var hint := "HOLD ANY KEY TO SKIP"
+		var hs := _font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+		var rc := Vector2(vp.x - 44.0, vp.y - vp.y * 0.06 * cine)
+		draw_string(_font, rc + Vector2(-26.0 - hs.x, 5.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.78, 0.74, 0.45 * skip_hint))
+		draw_arc(rc, 12.0, 0.0, TAU, 28, Color(0.8, 0.78, 0.74, 0.25 * skip_hint), 2.0, true)
+		if skip_k > 0.0:
+			draw_arc(rc, 12.0, -PI * 0.5, -PI * 0.5 + TAU * skip_k, 28, Color(0.97, 0.92, 0.84, 0.9), 2.5, true)
 	if flash > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(flash_color.r, flash_color.g, flash_color.b, flash * 0.6))
 

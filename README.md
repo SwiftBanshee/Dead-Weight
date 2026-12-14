@@ -20,10 +20,11 @@ Steel with a cyan rim holds the hook: shelf beams, gantries, pipe clamps, crane 
 ## Systems
 - **Rope physics**: an inextensible rope with slack, a custom integrator, reeling that conserves angular momentum (reeling in speeds up a swing), wrapping around static corners, and anchors on moving and rotating bodies.
 - **No softlocks**: you can't jump, so the building is laid out so you can never be stranded. From every floor and every place you can come to rest, either a hold is within hook range above you or you can walk off an edge. There are no seams to wedge a foot in, and you step over lips under about 6 px.
-- **More than one way**: every stage has at least two routes up that share no holds.
+- **One way up**: each stage has a single route. The route check fails if a second way around it ever appears.
+- **The Chimney gives way**: every bolt is sheared and every beam rotten. Each holds for about a second (a beam about 1.5 s), shaking and glowing along its cracks, then tears out. The strain stays when you let go, and it is rebuilt 6 s after it falls.
 - **Bucket elevators**: in the Belt Room, hook a tray and it carries you.
 - **Hazards**: rotating cogs, stamping presses, pistons, swinging chains, heat vents and boiler steam (up, sideways and down; boiler gauges climb into the red before each blast), molten drips, oil-slick surfaces, crumbling planks, falling scrap (with a warning before each drop), strong gusting wind, and smoke that blacks out the view.
-- **Sections**: Warehouse → Assembly Line → Furnace → Shaft → Boiler Room → Belt Room → Foundry → Smokestack → Chimney, then out through the roof hatch (about 1700 m). Each section adds one new idea and they get harder going up. No floor spans the building, so a bad fall can take you a long way down. You win by getting onto the roof, which plays a short sunrise cutscene (any key skips it). There are no checkpoints.
+- **Sections**: Warehouse → Assembly Line → Furnace → Shaft → Boiler Room → Belt Room → Foundry → Smokestack → Chimney, then out through the roof hatch (about 1700 m). Each section adds one new idea and they get harder going up. No floor spans the building, so a bad fall can take you a long way down. A New Climb opens with a short film: night over the Hollow, the camera falling down the whole tower to the worker sat by the wrecked lift at the bottom. You win by getting onto the roof, which plays the ending: out of the hatch in slow motion, a walk to the edge, sunrise, then the title. Hold any key for about a second to skip either one. There are no checkpoints.
 - **Saving**: your climb (position, time, falls) is saved every 5 s, when you pause and when you quit. Continue resumes it. Personal best is stored separately.
 
 ## Code map
@@ -40,5 +41,5 @@ godot --headless --path . -- --selftest   # physics + reachability checks
 godot --path . -- --flowtest              # menu/pause/continue/ending flow
 godot --path . -- --shots                 # screenshots of each section to user://
 godot --path . -- --perftest              # frame time at every 75 m of the climb, uncapped, and what costs the most
-godot --headless --path . -- --routecheck # proves a route to the roof; checks every resting place has a hold in reach or an edge to drop off, no seams, and every stage has two separate routes
+godot --headless --path . -- --routecheck # proves a route to the roof; checks every resting place has a hold in reach or an edge to drop off, no seams, and that each stage has only one way up
 ```

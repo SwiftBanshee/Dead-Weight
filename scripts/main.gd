@@ -1,9 +1,9 @@
 extends Node
 ## DEAD WEIGHT - game controller.
-## Builds the scene graph, runs the menu / play / pause / ending states, tracks height,
+## Builds the scene graph, runs the menu / intro / play / pause / ending states, tracks height,
 ## falls and personal best, drives adaptive audio, and saves the climb.
 
-enum State { MENU, PLAYING, PAUSED, ENDING }
+enum State { MENU, INTRO, PLAYING, PAUSED, ENDING }
 
 var SAVE_PATH := "user://climb.cfg"
 
@@ -45,7 +45,7 @@ const W_ROOF := 1600.0
 const LAYOUT_VERSION := 3      # bump whenever the level layout changes, so old saved climbs aren't resumed
 const ENDING_LINES := [
 	"Air. Actual air.",
-	"Fourteen hundred metres of rust, and the sky was right here the whole time.",
+	"Seventeen hundred metres of rust, and the sky was right here the whole time.",
 	"Down there, the Hollow keeps turning. It doesn't need me.",
 	"Maybe it never did.",
 	"Shift's over.",
@@ -189,9 +189,7 @@ func _start_playing() -> void:
 
 func _on_new_climb() -> void:
 	_reset_run()
-	_start_playing()
-	cam.snap_to(player.global_position + Vector2(0, -70))
-	voice.event("start")
+	_play_intro()
 
 
 func _on_continue() -> void:
@@ -272,70 +270,217 @@ func _reach_summit() -> void:
 	_play_ending()
 
 
-## ---------------------------------------------------------------- ending cutscene
-## The worker walks to the edge of the roof, sits, and watches the sun come up over the
-## machine they just climbed. Any key or click skips it.
+## ---------------------------------------------------------------- cutscenes
+## Two short films around the climb, in letterbox, with the worker's lines typed out.
+## Opening (New Climb): night over the Hollow, then the camera falls down the whole tower to
+## the warehouse floor, where the worker sits by the lift car that just came down.
+## Ending: out of the hatch in slow motion, a breath, a walk to the edge of the roof, sitting
+## down for the sunrise as the camera pulls away into the sky, then the title.
+## Hold any key or button to skip either one (a stray click from the climb never skips it).
 
-func _play_ending() -> void:
+const INTRO_LINES := [
+	"They called it the Hollow. A machine the size of a mountain.",
+	"Nobody remembers what it makes. It never stopped making it.",
+	"The crews left years ago. Somebody still has to keep it turning.",
+]
+const INTRO_BOTTOM_LINES := [
+	"Night shift. Bottom floor. And the lift just came down without its cable.",
+	"No stairs. No radio. One way out: the roof hatch, seventeen hundred metres up.",
+]
+const SKIP_GRACE := 1.2        # seconds before a held key starts to count
+const SKIP_HOLD := 0.9         # how long to hold it
+
+var _skip_down := false
+var _skip_hold := 0.0
+var _cine_age := 0.0
+var _cine_tick := 0
+var _cdt := 0.0                # real seconds since the last cutscene frame (ignores slow motion)
+var _cine_tween: Tween
+
+
+func _begin_cine() -> int:
 	_cine_id += 1
-	var id := _cine_id
 	_cine_skip = false
 	_cine_on = true
-	hud.visible = false
+	_skip_down = false
+	_skip_hold = 0.0
+	_cine_age = 0.0
+	_cine_tick = Time.get_ticks_usec()
 	voice.clear()
 	overlay.smoke = 0.0
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 	Sfx.silence_loops(true)
-	Sfx.play("summit", -4.0, 1.0, 0.0)
-	cam.free_mode = true
-	cam.free_speed = 1.6
-	cam.free_zoom = 1.15
-	cam.free_target = player.global_position + Vector2(0, -40)
+	return _cine_id
+
+
+## ---- the opening
+
+func _play_intro() -> void:
+	state = State.INTRO
+	var id := _begin_cine()
+	hud.visible = false
+	menus.hide_all()
+	player.controls_enabled = false
+	player.facing = -1.0
+	player.sitting = true
+	player.aim_world = player.global_position + Vector2(-80, 12)
 	background.dawn = 0.0
-	# you may still be flying out of the hatch: let the worker come down onto the roof,
-	# and put them on it if they missed it (fell back down the hatch, or off the side)
-	var land_t := 0.0
-	while not player.grounded and land_t < 2.5:
+	overlay.black = 1.0
+	overlay.black_to = 0.0
+	overlay.black_rate = 0.5
+	var high := Vector2(840, Zones.SUMMIT_Y - 220.0)
+	cam.free_mode = true
+	cam.free_speed = 1.5
+	cam.free_zoom = 0.85
+	cam.snap_to(high)
+	cam.free_target = high
+	# night over the Hollow, from the roof
+	if not await _cine_wait(id, 1.2):
+		_cine_cleanup(id)
+		return
+	if not await _cine_caption(id, INTRO_LINES[0]):
+		_cine_cleanup(id)
+		return
+	# then all the way down the tower, while the story goes on
+	cam.free_speed = 6.0
+	cam.free_zoom = 1.0
+	_cine_tween = create_tween()
+	_cine_tween.tween_property(cam, "free_target", Vector2(780, Zones.SUMMIT_Y + 1400.0), 3.5) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	_cine_tween.tween_property(cam, "free_target", Vector2(420, -260.0), 9.5) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	for i in range(1, INTRO_LINES.size()):
+		if not await _cine_caption(id, INTRO_LINES[i]):
+			_cine_cleanup(id)
+			return
+	while _cine_tween and _cine_tween.is_running():
 		if not await _cine_frame(id):
 			_cine_cleanup(id)
 			return
-		land_t += get_process_delta_time()
+	# the bottom: the worker, sat by the wreck of the lift car
+	cam.free_speed = 1.4
+	cam.free_zoom = 2.5
+	cam.free_target = player.global_position + Vector2(-85, -45)
+	if not await _cine_wait(id, 1.0):
+		_cine_cleanup(id)
+		return
+	for line in INTRO_BOTTOM_LINES:
+		if not await _cine_caption(id, line):
+			_cine_cleanup(id)
+			return
+	# on your feet
+	player.sitting = false
+	Sfx.play_at("impact_light", player.global_position, -8.0)
+	if not await _cine_wait(id, 0.7):
+		_cine_cleanup(id)
+		return
+	player.facing = 1.0
+	player.aim_world = player.global_position + Vector2(60, -120)
+	cam.free_zoom = 1.1
+	cam.free_target = player.global_position + Vector2(40, -160)
+	overlay.title_sub = "seventeen hundred metres. no way down but falling."
+	overlay.title_to = 1.0
+	if not await _cine_wait(id, 3.0):
+		_cine_cleanup(id)
+		return
+	overlay.title_to = 0.0
+	if not await _cine_wait(id, 0.8):
+		_cine_cleanup(id)
+		return
+	_cine_cleanup(id)
+
+
+## ---- the ending
+
+func _play_ending() -> void:
+	var id := _begin_cine()
+	hud.visible = false
+	Sfx.play("summit", -4.0, 1.0, 0.0)
+	cam.free_mode = true
+	background.dawn = 0.0
+	# 1. out of the hatch in slow motion, into a flash of open air
+	overlay.flash_color = Color(1.0, 0.93, 0.82)
+	overlay.flash = 0.8
+	Engine.time_scale = 0.3
+	cam.snap_to(player.global_position + Vector2(0, -20))
+	cam.free_speed = 5.0 / Engine.time_scale
+	cam.free_zoom = 1.8
+	var t := 0.0
+	while t < 1.2:
+		if not await _cine_frame(id):
+			_cine_cleanup(id)
+			return
+		t += _cdt
+		cam.snap_to(player.global_position + Vector2(0, -20))
+		cam.free_target = player.global_position + Vector2(0, -20)
 		_keep_on_roof()
-		cam.free_target = player.global_position + Vector2(0, -40)
+	Engine.time_scale = 1.0
+	# 2. down onto the roof, and a breath
+	t = 0.0
+	while not player.grounded and t < 2.5:
+		if not await _cine_frame(id):
+			_cine_cleanup(id)
+			return
+		t += _cdt
+		_keep_on_roof()
+		cam.free_target = player.global_position + Vector2(0, -30)
 	_keep_on_roof(true)
-	# walk away from the hatch to the nearer edge of the roof
+	player.aim_world = player.global_position + Vector2(player.facing * 50.0, -60.0)
+	cam.free_speed = 2.0
+	cam.free_zoom = 2.2
+	cam.free_target = player.global_position + Vector2(0, -30)
+	if not await _cine_wait(id, 0.9):
+		_cine_cleanup(id)
+		return
+	if not await _cine_caption(id, ENDING_LINES[0]):
+		_cine_cleanup(id)
+		return
+	# 3. walk away from the hatch to the nearer edge of the roof
 	var edge_x := 1380.0 if player.global_position.x > 840.0 else 300.0
 	var dir := signf(edge_x - player.global_position.x)
 	player.scripted_walk = dir
-	var walk_t := 0.0
-	while absf(player.global_position.x - edge_x) > 12.0 and walk_t < 7.0:
+	cam.free_zoom = 1.7
+	t = 0.0
+	while absf(player.global_position.x - edge_x) > 12.0 and t < 8.0:
 		if not await _cine_frame(id):
 			_cine_cleanup(id)
 			return
-		walk_t += get_process_delta_time()
-		cam.free_target = player.global_position + Vector2(0, -40)
+		t += _cdt
+		cam.free_target = player.global_position + Vector2(dir * 90.0, -40)
 	player.scripted_walk = 0.0
 	player.facing = 1.0 if edge_x > 800.0 else -1.0
+	player.aim_world = player.global_position + Vector2(player.facing * 80.0, -20.0)
 	if not await _cine_wait(id, 0.6):
 		_cine_cleanup(id)
 		return
 	player.sitting = true
-	# pull back and up to the sky
+	# 4. pull back for the sunrise, the worker sat on the edge in the corner of the frame
 	cam.free_speed = 0.5
-	cam.free_zoom = 0.8
-	cam.free_target = Vector2(840, Zones.SUMMIT_Y - 260.0)
-	for i in ENDING_LINES.size():
+	cam.free_zoom = 1.7
+	cam.free_target = Vector2(lerpf(player.global_position.x, 840.0, 0.35), Zones.SUMMIT_Y - 120.0)
+	for i in range(1, ENDING_LINES.size()):
+		if i == 3:
+			# and wider, the whole roof and the sky over it
+			cam.free_speed = 0.3
+			cam.free_zoom = 1.0
+			cam.free_target = Vector2(840, Zones.SUMMIT_Y - 240.0)
 		if not await _cine_caption(id, ENDING_LINES[i]):
 			_cine_cleanup(id)
 			return
-	overlay.caption = ""
-	var t := 0.0
-	while t < 2.5:
-		if not await _cine_frame(id):
-			_cine_cleanup(id)
-			return
-		t += get_process_delta_time()
-		overlay.title_alpha = clampf(t / 1.5, 0.0, 1.0)
+	# 5. up into the sky, to black, and the title
+	cam.free_speed = 0.3
+	cam.free_zoom = 0.75
+	cam.free_target = Vector2(840, Zones.SUMMIT_Y - 900.0)
+	overlay.black_rate = 0.35
+	overlay.black_to = 1.0
+	if not await _cine_wait(id, 3.2):
+		_cine_cleanup(id)
+		return
+	overlay.title_sub = "shift's over."
+	overlay.title_to = 1.0
+	if not await _cine_wait(id, 3.5):
+		_cine_cleanup(id)
+		return
 	_cine_cleanup(id)
 
 
@@ -348,17 +493,34 @@ func _keep_on_roof(require_ground := false) -> void:
 		player.teleport(Vector2(1100.0 if p.x > 840.0 else 560.0, Zones.SUMMIT_Y - 12.0))
 
 
-## One frame of the cutscene. Returns false if it was skipped or cancelled.
+## ---- shared
+
+## One frame of a cutscene. Returns false if it was skipped or cancelled.
 func _cine_frame(id: int) -> bool:
 	await get_tree().process_frame
-	if id != _cine_id or state != State.ENDING:
+	if id != _cine_id or not (state == State.ENDING or state == State.INTRO):
 		return false
-	var dt := get_process_delta_time()
-	overlay.cine = move_toward(overlay.cine, 1.0, dt * 0.8)
-	if player.sitting:
-		background.dawn = move_toward(background.dawn, 1.0, dt / 16.0)
-	Sfx.set_loop("wind", 0.35)
-	Sfx.set_loop("machine", 0.08)
+	var now := Time.get_ticks_usec()
+	_cdt = clampf(float(now - _cine_tick) / 1000000.0, 0.0, 0.1)
+	_cine_tick = now
+	_cine_age += _cdt
+	overlay.cine = move_toward(overlay.cine, 1.0, _cdt * 0.8)
+	if state == State.ENDING:
+		if player.sitting:
+			background.dawn = move_toward(background.dawn, 1.0, _cdt / 16.0)
+		Sfx.set_loop("wind", 0.35)
+		Sfx.set_loop("machine", 0.08)
+	else:
+		Sfx.set_loop("machine", 0.3)
+	# hold to skip
+	if _skip_down and _cine_age > SKIP_GRACE:
+		_skip_hold += _cdt
+	else:
+		_skip_hold = maxf(0.0, _skip_hold - _cdt * 2.0)
+	overlay.skip_k = clampf(_skip_hold / SKIP_HOLD, 0.0, 1.0)
+	overlay.skip_hint = clampf((_cine_age - SKIP_GRACE) * 1.5, 0.0, 1.0)
+	if _skip_hold >= SKIP_HOLD:
+		_cine_skip = true
 	return not _cine_skip
 
 
@@ -367,7 +529,7 @@ func _cine_wait(id: int, secs: float) -> bool:
 	while t < secs:
 		if not await _cine_frame(id):
 			return false
-		t += get_process_delta_time()
+		t += _cdt
 	return true
 
 
@@ -380,7 +542,7 @@ func _cine_caption(id: int, line: String) -> bool:
 	while int(shown) < line.length():
 		if not await _cine_frame(id):
 			return false
-		shown = minf(line.length(), shown + 26.0 * get_process_delta_time())
+		shown = minf(line.length(), shown + 26.0 * _cdt)
 		overlay.caption = line.substr(0, int(shown))
 		while spoken < int(shown):
 			var c := line[spoken].to_lower()
@@ -394,7 +556,7 @@ func _cine_caption(id: int, line: String) -> bool:
 	while t < 0.6:
 		if not await _cine_frame(id):
 			return false
-		t += get_process_delta_time()
+		t += _cdt
 		overlay.caption_alpha = 1.0 - t / 0.6
 	return true
 
@@ -403,6 +565,28 @@ func _cine_cleanup(id: int) -> void:
 	if id != _cine_id:
 		return
 	_cine_on = false
+	Engine.time_scale = 1.0
+	if _cine_tween:
+		_cine_tween.kill()
+		_cine_tween = null
+	overlay.caption = ""
+	overlay.skip_k = 0.0
+	overlay.skip_hint = 0.0
+	overlay.title_to = 0.0
+	overlay.black_rate = 1.2
+	overlay.black_to = 0.0
+	if state == State.INTRO:
+		# into the climb, wherever the film got to
+		player.sitting = false
+		player.facing = 1.0
+		overlay.cine = 0.0
+		overlay.title_alpha = 0.0
+		cam.free_speed = 1.2
+		cam.free_zoom = 0.9
+		_start_playing()
+		cam.snap_to(player.global_position + Vector2(0, -70))
+		voice.event("start")
+		return
 	if state != State.ENDING:
 		return
 	# skipped or finished: land on the sunrise with the ending card
@@ -410,9 +594,10 @@ func _cine_cleanup(id: int) -> void:
 	player.scripted_walk = 0.0
 	_keep_on_roof(true)
 	background.dawn = 1.0
-	overlay.caption = ""
 	overlay.cine = 0.0
 	overlay.title_alpha = 0.0
+	cam.free_speed = 0.6
+	cam.free_zoom = 0.85
 	cam.free_target = Vector2(840, Zones.SUMMIT_Y - 260.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menus.show_ending(_stats_text())
@@ -421,12 +606,21 @@ func _cine_cleanup(id: int) -> void:
 func _reset_cine() -> void:
 	_cine_id += 1
 	_cine_on = false
+	Engine.time_scale = 1.0
+	if _cine_tween:
+		_cine_tween.kill()
+		_cine_tween = null
 	player.sitting = false
 	player.scripted_walk = 0.0
 	background.dawn = 0.0
 	overlay.cine = 0.0
 	overlay.caption = ""
 	overlay.title_alpha = 0.0
+	overlay.title_to = 0.0
+	overlay.black = 0.0
+	overlay.black_to = 0.0
+	overlay.skip_k = 0.0
+	overlay.skip_hint = 0.0
 	cam.free_speed = 1.2
 	cam.free_zoom = 0.9
 
@@ -440,9 +634,10 @@ func _stats_text() -> String:
 ## ---------------------------------------------------------------- input
 
 func _input(event: InputEvent) -> void:
-	if state == State.ENDING and _cine_on:
-		if (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed() and not event.is_echo():
-			_cine_skip = true
+	if (state == State.ENDING or state == State.INTRO) and _cine_on:
+		# hold any key or button to skip; releasing it lets the bar run back down
+		if (event is InputEventKey or event is InputEventMouseButton) and not event.is_echo():
+			_skip_down = event.is_pressed()
 			get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("pause"):
@@ -492,6 +687,8 @@ func _process(delta: float) -> void:
 			_update_music(cam.free_target.y, 0.7)
 		State.PLAYING:
 			_update_play(delta)
+		State.INTRO:
+			_update_music(cam.get_screen_center_position().y, 0.7)
 		State.ENDING:
 			_update_music(Zones.SUMMIT_Y, 1.0)
 
@@ -887,7 +1084,29 @@ func _selftest() -> void:
 			print("   crane miss: crane=%s player=%s probe valid=%s hit=%s body=%s" % [crane.global_position, player.global_position, pr0.valid, pr0.point, pr0.body])
 		Input.action_release("grapple")
 		await get_tree().create_timer(2.0).timeout
-	print("[selftest] crane: hooked %d of 3" % hooked)	# aim assist: aim a little beside a shaft bolt
+	print("[selftest] crane: hooked %d of 3" % hooked)
+	# a sheared Chimney bolt: tears out about a second after you hook it, then comes back
+	var weak: WeakHold = null
+	for ch in level.get_children():
+		if ch is WeakHold and (ch as WeakHold).kind == WeakHold.Kind.BOLT and ch.position.distance_to(Vector2(760, -23620)) < 2.0:
+			weak = ch
+	player.teleport(weak.position + Vector2(0, 200))
+	player.aim_world = weak.position
+	await get_tree().physics_frame
+	Input.action_press("grapple")
+	var held := 0.0
+	var caught := false
+	while held < 4.0:
+		await get_tree().physics_frame
+		held += 1.0 / Engine.physics_ticks_per_second
+		if player.hook_state == Player.Hook.ATTACHED:
+			caught = true
+		elif caught:
+			break
+	Input.action_release("grapple")
+	await get_tree().create_timer(WeakHold.RESPAWN_TIME + 0.5).timeout
+	print("[selftest] weak bolt: hooked=%s tore out after %.2f s, back after respawn=%s" % [caught, held, weak.can_grapple()])
+	# aim assist: aim a little beside a shaft bolt
 	player.teleport(Vector2(800, -8900))
 	player.aim_world = Vector2(800 + 30, -9140)
 	await get_tree().physics_frame
@@ -938,7 +1157,7 @@ func _routecheck() -> void:
 	print("[route] spots with no hold in reach above: %d  (%d ms)" % [nh.size(), Time.get_ticks_msec() - t1])
 	for k in nh_groups:
 		print("[route]   no hold above %s" % nh_groups[k])
-	# variety: two routes through every stage that share no holds
+	# one way up: no stage has a second route that avoids the main route's holds
 	var path: Array[int] = res.path
 	var used_all := {}
 	for zi in Zones.LIST.size() - 1:
@@ -957,12 +1176,16 @@ func _routecheck() -> void:
 		var two := rc.two_routes(entry, float(z.top))
 		if two.a:
 			used_all.merge(two.owners)
-		print("[route] stage %-14s two separate routes: %s%s" % [z.name, two.b, "" if two.b else "  (second route got to %s)" % two.b_best])
-		if not two.b and two.a:
+		print("[route] stage %-14s one way only: %s%s" % [z.name, not two.b, "" if not two.b else "  (a second way exists)"])
+		if two.b and two.a:
 			var pts := []
 			for q: Vector2 in two.a_path:
 				pts.append("(%d,%d)" % [q.x, q.y])
 			print("[route]     route A: %s" % " ".join(pts))
+			pts.clear()
+			for q: Vector2 in two.b_path:
+				pts.append("(%d,%d)" % [q.x, q.y])
+			print("[route]     route B: %s" % " ".join(pts))
 	if OS.has_environment("DW_UNUSED"):
 		for hi in level.static_holds.size():
 			if not used_all.has(hi):
@@ -975,7 +1198,12 @@ func _flowtest() -> void:
 	_enter_menu()
 	await get_tree().create_timer(1.0).timeout
 	_on_new_climb()
-	print("[flow] playing state=%d" % state)
+	await get_tree().create_timer(3.0).timeout
+	print("[flow] intro state=%d cine=%.2f cam_y=%.0f" % [state, overlay.cine, cam.get_screen_center_position().y])
+	_skip_down = true          # hold a key to skip it
+	await get_tree().create_timer(1.5).timeout
+	_skip_down = false
+	print("[flow] intro skipped: state=%d controls=%s pos=%s" % [state, player.controls_enabled, player.global_position])
 	await get_tree().create_timer(1.0).timeout
 	_pause()
 	print("[flow] paused=%s state=%d" % [get_tree().paused, state])
@@ -994,8 +1222,9 @@ func _flowtest() -> void:
 	print("[flow] launched: pos=%s summit=%s" % [player.global_position, _summit_reached])
 	await get_tree().create_timer(5.4).timeout
 	print("[flow] ending cutscene running=%s sitting=%s cine=%.2f dawn=%.2f pos=%s" % [_cine_on, player.sitting, overlay.cine, background.dawn, player.global_position])
-	_cine_skip = true
-	await get_tree().create_timer(0.5).timeout
+	_skip_down = true
+	await get_tree().create_timer(1.5).timeout
+	_skip_down = false
 	print("[flow] ending state=%d best=%.0f card=%s" % [state, best_m, menus.is_open()])
 	_on_restart()
 	print("[flow] restarted pos=%s state=%d" % [player.global_position, state])
@@ -1102,11 +1331,21 @@ func _screenshots() -> void:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png("user://shot_%d.png" % i)
 		print("[shots] saved %d" % i)
-	# the ending cutscene, mid-sunrise
-	player.teleport(Vector2(1100, Zones.SUMMIT_Y - 12.0))
-	await get_tree().create_timer(0.5).timeout
-	_reach_summit()
-	await get_tree().create_timer(16.0).timeout
+	# both films, a frame every few seconds (real time: the ending starts in slow motion)
+	_autotest = false
+	_reset_run()
+	_play_intro()
+	for k in 9:
+		await get_tree().create_timer(4.5, true, false, true).timeout
+		get_viewport().get_texture().get_image().save_png("user://shot_intro_%d.png" % k)
+	_skip_down = true
+	await get_tree().create_timer(1.5, true, false, true).timeout
+	_skip_down = false
+	player.teleport(Vector2(840, Zones.SUMMIT_Y + 170.0), Vector2(150, -2600))
+	await get_tree().create_timer(0.15, true, false, true).timeout
+	for k in 10:
+		await get_tree().create_timer(0.6 if k == 0 else 4.3, true, false, true).timeout
+		get_viewport().get_texture().get_image().save_png("user://shot_end_%d.png" % k)
 	get_viewport().get_texture().get_image().save_png("user://shot_cine.png")
 	print("[shots] cine sitting=%s dawn=%.2f" % [player.sitting, background.dawn])
 	get_tree().quit()

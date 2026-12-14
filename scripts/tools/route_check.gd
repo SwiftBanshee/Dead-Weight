@@ -468,7 +468,7 @@ func _settle(ball: PhysicsShapeQueryParameters2D, p: Vector2) -> Vector2:
 
 ## ------------------------------------------------------------------ variety
 
-## Two routes through a stage that share no holds: find one, ban its holds, find another.
+## Is there a second route through a stage? Find one, ban its holds, look for another.
 ## `entry` is where the main route comes into the stage. Returns {a, b, holds_a}.
 func two_routes(entry: int, top_y: float) -> Dictionary:
 	banned = {}
@@ -483,4 +483,7 @@ func two_routes(entry: int, top_y: float) -> Dictionary:
 		used.append(stands[n] if n >= 0 else anchors[-n - 1])
 	var owners := _holds_of(a.path)
 	owners.merge(_holds_of(b.path))
-	return {"a": true, "b": b.ok, "b_best": b.best_p, "a_path": used, "owners": owners}
+	var used_b: Array[Vector2] = []
+	for n in b.path:
+		used_b.append(stands[n] if n >= 0 else anchors[-n - 1])
+	return {"a": true, "b": b.ok, "b_best": b.best_p, "a_path": used, "b_path": used_b, "owners": owners}

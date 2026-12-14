@@ -36,7 +36,7 @@ const POOLS := {
 	"zone_6": ["The foundry. Grab the hanger, never the bucket."],
 	"zone_7": ["The smokestack. Breathe shallow."],
 	"zone_8": ["The chimney. Sky's up there somewhere."],
-	"crumble": ["It's going! Move!", "Don't stop on the rotten ones."],
+	"crumble": ["It's going! Move!", "Don't stop on the rotten ones.", "It's tearing out!"],
 	"amb_0": ["Somebody built all this. Then everybody left.", "Shelves full of parts nobody ordered.",
 		"The cranes stopped years ago. The machine didn't.", "Rust everywhere. Even in my teeth."],
 	"amb_1": ["Keep the swing going. Stopping is what kills you.", "The presses never miss. I'd better not either.",
@@ -54,7 +54,8 @@ const POOLS := {
 	"amb_7": ["Count the turns. Wait. Then go.", "It's speeding up. Or I'm slowing down.",
 		"One clean grab. That's all I need.", "If I miss here, it's a long way down."],
 	"amb_8": ["Cold up here. The machine's warmth stops below.", "The wind wants me off this thing.",
-		"I can smell outside. Rain. Grass.", "Almost out. Don't get careless now."],
+		"I can smell outside. Rain. Grass.", "Almost out. Don't get careless now.",
+		"Nothing up here wants to hold me.", "Don't stop. Every bolt is counting."],
 }
 
 ## events that may cut the idle-thought queue and speak soon after another line

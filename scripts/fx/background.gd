@@ -147,6 +147,25 @@ func _draw_outside(vp: Vector2, center: Vector2, k: float) -> void:
 		draw_rect(Rect2(bx - bw, hy - bh * 0.4, bw * 2.0, bh * 0.4 + 10.0), near_c)
 		var blink := 0.5 + 0.5 * sin(time * 2.0 + bx)
 		draw_circle(Vector2(bx, hy - bh - 3.0), 2.0, Color(1.0, 0.3, 0.2, k * blink * (1.0 - d * 0.6)))
+		# the other machines are still smoking
+		var puff_c := near_c.lerp(Color(0.55, 0.47, 0.5), 0.35 + d * 0.3)
+		for j in 6:
+			var age := fmod(time * 0.12 + float(j) / 6.0 + bx * 0.0013, 1.0)
+			var pp := Vector2(bx + age * 70.0 + sin(age * 5.0 + bx) * 6.0, hy - bh - 6.0 - age * 110.0)
+			draw_circle(pp, 4.0 + age * 18.0, Color(puff_c, k * 0.4 * (1.0 - age)))
+	# birds, once it's light enough to see them
+	if d > 0.2:
+		var ba := clampf((d - 0.2) * 1.5, 0.0, 1.0) * k
+		var lead_x := fmod(time * 38.0, vp.x + 400.0) - 200.0
+		var lead := Vector2(lead_x, hy - vp.y * 0.28 + sin(time * 0.4) * 20.0)
+		for b in 9:
+			var rank := floorf((b + 1) * 0.5)
+			var side := -1.0 if b % 2 == 1 else 1.0
+			var bp := lead + Vector2(-rank * 17.0, side * rank * 9.0) + Vector2(sin(time * 1.3 + b) * 2.0, cos(time * 1.1 + b) * 2.0)
+			var flap := sin(time * 9.0 + float(b) * 1.7) * 3.5
+			var bc := Color(0.07, 0.05, 0.08, ba)
+			draw_line(bp + Vector2(-6, -flap), bp, bc, 1.6, true)
+			draw_line(bp, bp + Vector2(6, -flap), bc, 1.6, true)
 
 
 func _draw_rays(t: Tris, vp: Vector2, accent: Color) -> void:

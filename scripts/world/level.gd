@@ -22,7 +22,7 @@ extends Node2D
 ##  * no floor spans the building: a bad fall can take you a long way down, even to the start
 ##  * scripts/tools/route_check.gd proves the route and finds softlocks (run main with --routecheck):
 ##    every floor and resting place has a hold a real hook shot reaches, or an edge to drop off;
-##    no seams a foot can jam in; every stage has two routes that share no holds
+##    no seams a foot can jam in; one way up each stage, with no second way around its holds
 
 const W := 1600.0
 const WALL := 60.0
@@ -62,7 +62,7 @@ func build() -> void:
 	_chimney()
 	for ch in get_children():
 		if ch is Lamp or ch is Mover or ch is Piston or ch is Gear or ch is ChainPendulum \
-				or ch is HeatVent or ch is BucketBelt or ch is CrumblePlatform or ch is DebrisSpawner:
+				or ch is HeatVent or ch is BucketBelt or ch is CrumblePlatform or ch is DebrisSpawner or ch is WeakHold:
 			var y0: float = (ch as Node2D).position.y
 			var y1 := y0
 			if ch is Mover:
@@ -158,6 +158,30 @@ func hanger(cx: float, cy: float, w := 70.0) -> void:
 ## A steel eye bolted on: a plate behind it and a tie rod back to the nearest column.
 func bolt(cx: float, cy: float) -> void:
 	_block(Rect2(cx - 12, cy - 12, 24, 24), Block.Mat.BOLT)
+	_bolt_mount(cx, cy)
+
+
+## A sheared bolt: holds for about a second, then tears out (rebuilt a few seconds later).
+func weak_bolt(cx: float, cy: float) -> void:
+	add_child(WeakHold.new().setup_bolt(Vector2(cx, cy)))
+	var r := Rect2(cx - 12, cy - 12, 24, 24)
+	grapple_rects.append(r)
+	dynamic_holds.append(r)
+	_bolt_mount(cx, cy)
+
+
+## A rotten beam: holds for a second and a half (hanging or standing), then drops out.
+func weak_steel(cx: float, top: float, w: float, h := 16.0) -> void:
+	var r := Rect2(cx - w * 0.5, top, w, h)
+	add_child(WeakHold.new().setup_beam(r))
+	grapple_rects.append(r)
+	dynamic_holds.append(r)
+	stand_tops.append(r)
+	crumble_tops.append(r)
+	_carry(r)
+
+
+func _bolt_mount(cx: float, cy: float) -> void:
 	var d := _decor_at(cy)
 	var col := _nearest_col(cx)
 	if absf(col - cx) > 14.0:
@@ -321,21 +345,6 @@ func paternoster(a: Vector2, b: Vector2, n: int, speed: float) -> void:
 	dynamic_holds.append(p.envelope())
 
 
-## A second way up a stage: holds alternating between two x positions every `step` px,
-## from y_from up to y_to. kind 0 = pipe clamps, 1 = bolts.
-func column(xa: float, xb: float, y_from: float, y_to: float, step := 240.0, kind := 0) -> void:
-	var y := y_from
-	var k := 0
-	while y >= y_to:
-		var x := xa if k % 2 == 0 else xb
-		if kind == 0:
-			hanger(x, y, 70)
-		else:
-			bolt(x, y)
-		y -= step
-		k += 1
-
-
 ## Pallet-rack uprights (decor) between two heights.
 func rack(x1: float, x2: float, bottom: float, top: float) -> void:
 	var d := _decor_at((bottom + top) * 0.5)
@@ -405,6 +414,20 @@ func _warehouse() -> void:
 	rack(250, 510, 0, -560)
 	d.sign_text(Vector2(110, -120), "AIM AT THE SHELF. HOLD LEFT CLICK TO HOOK.", 16, tip)
 	d.sign_text(Vector2(110, -96), "HOLD W TO REEL IN. S LETS ROPE OUT.", 16, tip)
+	# lift 3, down at the foot of its shaft on its back, with its snapped cable piled on it
+	var wc := Color(0.3, 0.27, 0.25)
+	for gx in [74.0, 196.0]:
+		d.pipe(Vector2(gx, 0), Vector2(gx, -2400), 5.0, Color(0.14, 0.13, 0.13))   # guide rails up the dark
+	d.girder(Vector2(78, -6), Vector2(232, -4), 10.0, wc)                       # floor of the car
+	d.girder(Vector2(84, -4), Vector2(96, -78), 7.0, wc)                        # its posts, buckled
+	d.girder(Vector2(226, -4), Vector2(206, -70), 7.0, wc)
+	d.girder(Vector2(92, -78), Vector2(210, -66), 8.0, wc)                      # roof, folded in
+	d.girder(Vector2(96, -70), Vector2(222, -10), 3.0, Color(0.24, 0.22, 0.2))   # gate, hanging off
+	d.girder(Vector2(100, -12), Vector2(200, -62), 3.0, Color(0.24, 0.22, 0.2))
+	d.heap(Vector2(150, -76), 110, 18, 31)                                       # the cable, in coils
+	d.cable(Vector2(110, -80), Vector2(250, -10), 26.0)
+	d.cable(Vector2(140, -84), Vector2(60, -8), 18.0)
+	d.sign_text(Vector2(104, -28), "LIFT 3", 11, Color(0.9, 0.5, 0.3, 0.5))
 	steel(380, -250, 220)
 	steel(380, -480, 220)
 	lamp(Vector2(380, -300), Color(0.6, 0.85, 1.0), 200.0)
@@ -433,11 +456,6 @@ func _warehouse() -> void:
 	hanger(1300, -1290, 80)
 	steel(1420, -1560, 110)
 	rust(960, top, 1190, 30)                 # crane landing
-	# or the clamps up the back wall, left of the crane's run
-	hanger(580, -1090, 70)
-	hanger(400, -1330, 70)
-	hanger(320, -1600, 70)
-	hanger(470, -1860, 70)
 	crane_test_spot = Vector2(1100, top - 12)
 	steel(1080, top - 300, 140)
 	lamp(Vector2(1240, -900), Color(1.0, 0.7, 0.35), 170.0, 0.1)
@@ -460,7 +478,6 @@ func _warehouse() -> void:
 
 ## ---------------------------------------------------------------- 2. ASSEMBLY LINE
 ## Two production lines under the presses, each climbed out past the end of the line.
-## Up the right-hand wall there is a harder way: bolts and a rotten plank.
 
 func _assembly() -> void:
 	var d := decor_by_zone[1]
@@ -501,16 +518,6 @@ func _assembly() -> void:
 	steel(560, top2 - 270, 120)
 	lamp(Vector2(360, -3880), Color(1.0, 0.78, 0.35), 160.0, 0.1)
 
-	# the hard way up the right-hand wall: small bolts, a rotten plank
-	steel(1350, -3080, 110)
-	bolt(1420, -3360)
-	bolt(1300, -3620)
-	crumble(1420, -3860, 90)
-	bolt(1350, -4120)
-	bolt(1230, -4400)
-	steel(1380, -4640, 100)
-	bolt(1180, -4880)
-	steel(960, -5080, 110)
 
 	# the dispatch shelf: a rest before the furnace
 	hanger(380, -5000, 90)
@@ -562,12 +569,6 @@ func _furnace() -> void:
 	bolt(880, -7980)
 	lamp(Vector2(690, -7400), Color(1.0, 0.45, 0.15), 200.0, 0.2)
 
-	# the other way: up the left, across, and clamps on the riser pipe to the cargo dock
-	steel(560, -6080, 110)
-	steel(720, -6330, 110)
-	hanger(1050, -6560, 70)
-	column(1320, 1460, -6700, -7700, 245.0, 0)
-	hanger(1480, -7950, 70)
 	for y in [-5900.0, -6500.0, -7200.0, -7700.0]:
 		lamp(Vector2(70, y), Color(1.0, 0.35, 0.08), 300.0, 0.15, false)
 		lamp(Vector2(1530, y - 250), Color(1.0, 0.35, 0.08), 280.0, 0.15, false)
@@ -585,14 +586,10 @@ func _shaft() -> void:
 	hanger(1110, -8250, 80)
 	steel(1250, -8450, 100)
 	hanger(1290, -8680, 70)
-	hanger(960, -8300, 70)                     # or up the left of the dock into the throat
-	hanger(1000, -8590, 70)
 	d.sign_text(Vector2(1060, -8130), "CARGO DOCK", 22, Color(0.9, 0.7, 0.3, 0.6))
 	lamp(Vector2(1300, -8100), Color(1.0, 0.75, 0.35), 170.0, 0.1)
 	steel(1250, -8760, 110)
 	hanger(1430, -8810, 70)
-	column(640, 460, -9000, -11600, 240.0, 1)
-	bolt(480, -11780)
 
 	# masonry narrows the climb to a 760 px throat
 	_mass(WALL, -11700, 420, -8900, Block.Mat.STONE)
@@ -609,11 +606,13 @@ func _shaft() -> void:
 	chain(Vector2(800, -10000), 300, 0.5, 3.6)
 	steel(1120, -9960, 100)
 	rust(420, -10130, 490, 14)
+	bolt(600, -10380)                          # off the left ledge, back out to the cage
 	mover(Vector2(880, -10200), Vector2(880, -10600), 90, 5.0)   # service cage
 	bolt(820, -10820)
 	chain(Vector2(760, -11300), 280, 0.55, 3.2)
 	crumble(920, -11190, 100)
 	bolt(960, -11410)
+	bolt(480, -11780)                          # over the left wall top
 	debris(800, -11660, 3.5, 6.0)
 	debris(560, -11660, 4.5, 7.5)
 	# oil-streaked section of wall: no friction if you slam into it
@@ -649,10 +648,7 @@ func _boiler() -> void:
 	hanger(800, -12340)
 	hanger(1060, -12480)
 	rust(1300, -12560, W - WALL, 24)          # boiler catwalk
-	column(300, 480, -12300, -13260, 240.0, 0)   # clamps up the left boiler, through the blast
 
-	column(1450, 1300, -13090, -14290, 240.0, 0)
-	steel(1420, -14460, 110)
 	steam(Vector2(1380, -12560), Vector2.UP, 100, 600, 1.7, 2.5, 0.3)
 	hanger(1380, -12850)
 	mover(Vector2(1050, -12950), Vector2(1050, -13300), 90, 5.0)   # steam piston
@@ -679,11 +675,9 @@ func _belt_room() -> void:
 	d.pipe(Vector2(60, -15500), Vector2(1540, -15450), 18)
 	d.cable(Vector2(100, -16700), Vector2(1500, -16650), 200)
 
-	column(300, 150, -14940, -16860, 240.0, 0)
 	hanger(1180, -14940, 70)
 	hanger(1350, -15200, 70)
 	hanger(850, -16080, 70)
-	steel(300, -17140, 110)
 	paternoster(Vector2(600, -14500), Vector2(600, -15100), 6, 70.0)
 	rust(700, -15100, 1150, 24)               # walkway between the elevators
 	paternoster(Vector2(1250, -15250), Vector2(950, -15800), 6, 70.0)
@@ -710,7 +704,9 @@ func _foundry() -> void:
 
 	hot(450, -17300, 850, 30)                 # casting bench
 	trolley(Vector2(1150, -17420), Vector2(450, -17420), 90, 6.0, 0.0, Mover.Style.LADLE)
+	hanger(1250, -17660, 70)                  # off the end of the first track onto the second
 	trolley(Vector2(400, -17900), Vector2(1150, -17900), 90, 6.5, 0.3, Mover.Style.LADLE)
+	hanger(1250, -18170, 70)                  # and up to the chain
 	chain(Vector2(1000, -18750), 300, 0.6, 3.2)
 	trolley(Vector2(650, -18500), Vector2(650, -18900), 90, 5.5, 0.0, Mover.Style.LADLE)
 	steel(400, -19050, 110)
@@ -719,7 +715,6 @@ func _foundry() -> void:
 	trolley(Vector2(500, -19300), Vector2(1200, -19300), 90, 6.0, 0.6, Mover.Style.LADLE)
 	steel(1350, -19550, 110)
 	steel(1050, -19720, 110)
-	column(1460, 1300, -17350, -19270, 240.0, 0)
 	steel(1300, -19860, 110)
 	molten(800, -17700, 3.5, 6.0)
 	molten(700, -18100, 3.0, 5.5)
@@ -760,9 +755,6 @@ func _smokestack() -> void:
 	piston(Vector2(WALL, -22650), Vector2.RIGHT, 260, 70, 1.6, 0.6)
 	steel(900, -22720, 110)
 	bolt(700, -22920)
-	column(300, 150, -20040, -22440, 240.0, 1)
-	bolt(150, -22760)
-	steel(300, -22900, 100)
 	debris(1100, -22700, 4.0, 7.0)
 	add_child(SmokeZone.new().setup(Rect2(WALL, -22800, W - WALL * 2, 3000), 909))
 	for y in [-20200.0, -21000.0, -21800.0, -22500.0]:
@@ -771,32 +763,33 @@ func _smokestack() -> void:
 
 
 ## ---------------------------------------------------------------- 9. CHIMNEY
-## Hard gusting wind, falling scrap, smoke, small bolts; the old heart; rotten planks; the hatch.
+## Hard gusting wind, falling scrap, smoke. Every bolt is sheared and every beam rotten: each
+## holds for a second or so, then tears out. One sound bolt over the old heart to breathe on,
+## then rotten planks and the hatch.
 
 func _chimney() -> void:
 	var d := decor_by_zone[8]
 	d.sign_text(Vector2(110, -22960), "SECTOR 09 / CHIMNEY", 26, Color(0.8, 0.7, 1.0, 0.5))
-	d.sign_text(Vector2(110, -22934), "HIGH WIND. FALLING SCRAP. MIND THE GUSTS.", 18, Color(0.8, 0.75, 1.0, 0.45))
+	d.sign_text(Vector2(110, -22934), "NOTHING UP HERE HOLDS FOR LONG. KEEP MOVING.", 18, Color(0.8, 0.75, 1.0, 0.45))
 	d.pipe(Vector2(60, -23700), Vector2(1540, -23650), 18, Color(0.06, 0.05, 0.09))
 	d.cable(Vector2(100, -24600), Vector2(1500, -24650), 300)
 	d.cable(Vector2(100, -26500), Vector2(1500, -26560), 180)
 
-	steel(450, -23100, 100)
-	bolt(300, -23330)
-	bolt(760, -23620)
+	weak_steel(450, -23100, 100)
+	weak_bolt(300, -23330)
+	weak_bolt(760, -23620)
 	gear(650, -23950, 100, -1.5)
-	bolt(1200, -23950)
-	steel(1000, -24180, 110)
-	bolt(760, -24370)
+	weak_bolt(1200, -23950)
+	weak_steel(1000, -24180, 110)
+	weak_bolt(760, -24370)
 	piston(Vector2(W - WALL, -24500), Vector2.LEFT, 260, 70, 1.6, 0.6)
-	bolt(960, -24560)
-	bolt(760, -24750)
+	weak_bolt(960, -24560)
+	weak_bolt(760, -24750)
 	mover(Vector2(800, -25010), Vector2(1150, -25010), 80, 3.4)
-	bolt(1160, -25280)
-	bolt(1120, -25540)                         # reel up, swing left onto the old heart
-	column(180, 350, -23340, -26460, 240.0, 1)   # bolts up the left wall, in the wind
-	bolt(560, -26700)
-	bolt(680, -26920)
+	weak_bolt(1160, -25280)
+	weak_bolt(1120, -25540)                         # reel up, swing left onto the old heart
+	weak_bolt(560, -26700)
+	weak_bolt(680, -26920)
 	add_child(WindZone.new().setup(Rect2(WALL, -27000, W - WALL * 2, 4200), 1750.0))
 	add_child(SmokeZone.new().setup(Rect2(WALL, -27000, W - WALL * 2, 4200), 4417))
 	debris(300, -25950, 4.5, 7.0)
@@ -816,12 +809,12 @@ func _chimney() -> void:
 	# rotten rafters under the roof: keep moving
 	crumble(620, -25880, 100)
 	crumble(380, -26080, 100)
-	bolt(560, -26300)
+	weak_bolt(560, -26300)
 	crumble(830, -26400, 110)
 	crumble(1060, -26560, 100)
 	crumble(800, -26720, 100)
 	# roof hatch: up through the chimney in the roof slab, out onto the roof
-	bolt(840, -26880)
+	weak_bolt(840, -26880)
 	bolt(790, TOP + 100)
 	bolt(890, TOP + 100)
 	_block(Rect2(705, TOP - 140, 130, 16), Block.Mat.STEEL)   # the hatch doors, two leaves propped open

@@ -133,7 +133,7 @@ func _draw_hot(t: Tris, r: Rect2, rng: RandomNumberGenerator) -> void:
 	t.rect(Rect2(0, 0, r.size.x, 2.0), Color(1.0, 0.8, 0.45, 0.9))
 
 
-func _draw_steel(t: Tris, r: Rect2, rng: RandomNumberGenerator) -> void:
+static func _draw_steel(t: Tris, r: Rect2, rng: RandomNumberGenerator) -> void:
 	# I-beam: lit top flange, shadowed web with truss cut-outs, dark lower flange
 	var fl := minf(4.0, r.size.y * 0.25)
 	t.vgrad(r, Color(0.3, 0.36, 0.42), Color(0.17, 0.2, 0.24))
@@ -168,7 +168,7 @@ func _draw_steel(t: Tris, r: Rect2, rng: RandomNumberGenerator) -> void:
 	t.rect(Rect2(r.size.x - 1.0, 0, 1.0, r.size.y), Color(0.45, 0.8, 0.95, 0.55))
 
 
-func _draw_bolt(t: Tris, r: Rect2) -> void:
+static func _draw_bolt(t: Tris, r: Rect2) -> void:
 	var c := r.size * 0.5
 	t.circle(c + Vector2(1, 2), r.size.x * 0.75, Color(0, 0, 0, 0.45), 16)
 	t.rect(r.grow(2.0), Color(0.12, 0.13, 0.15))
